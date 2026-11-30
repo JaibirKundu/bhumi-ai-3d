@@ -1,0 +1,184 @@
+import { useEffect, useRef } from 'react';
+import L from 'leaflet';
+import type { LatLngPoint, SatMapState } from '../types/bhumi';
+import { computeGeodesicPolygon } from '../utils/landMath';
+
+interface SatelliteMapProps {
+  state: SatMapState;
+  onAddPoint: (pt: LatLngPoint) => void;
+  onMovePoint: (index: number, pt: LatLngPoint) => void;
+}
+
+export function SatelliteMap({ state, onAddPoint, onMovePoint }: SatelliteMapProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const satTileRef = useRef<L.TileLayer | null>(null);
+  const labelTileRef = useRef<L.TileLayer | null>(null);
+  const streetTileRef = useRef<L.TileLayer | null>(null);
+  const overlayGroupRef = useRef<L.LayerGroup | null>(null);
+
+  const onAddRef = useRef(onAddPoint);
+  const onMoveRef = useRef(onMovePoint);
+  onAddRef.current = onAddPoint;
+  onMoveRef.current = onMovePoint;
+
+  // Initialize Leaflet Map once
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const map = L.map(el, {
+      center: [state.center.lat, state.center.lng],
+      zoom: state.zoom,
+      zoomControl: true,
+    });
+
+    const satLayer = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      {
+        maxZoom: 19,
+        attribution: 'Esri World Imagery',
+      },
+    );
+
+    const labelsLayer = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+      {
+        maxZoom: 19,
+        opacity: 0.85,
+      },
+    );
+
+    const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap',
+    });
+
+    satLayer.addTo(map);
+    labelsLayer.addTo(map);
+
+    const overlayGroup = L.layerGroup().addTo(map);
+
+    map.on('click', (e: L.LeafletMouseEvent) => {
+      onAddRef.current({ lat: e.latlng.lat, lng: e.latlng.lng });
+    });
+
+    mapRef.current = map;
+    satTileRef.current = satLayer;
+    labelTileRef.current = labelsLayer;
+    streetTileRef.current = streetLayer;
+    overlayGroupRef.current = overlayGroup;
+
+    // Ensure proper size calculation inside flex/grid containers
+    const timer = window.setTimeout(() => {
+      map.invalidateSize();
+    }, 120);
+
+    return () => {
+      window.clearTimeout(timer);
+      map.remove();
+      mapRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Switch tile layers cleanly
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !satTileRef.current || !labelTileRef.current || !streetTileRef.current) return;
+
+    if (state.mapLayer === 'satellite') {
+      if (map.hasLayer(streetTileRef.current)) map.removeLayer(streetTileRef.current);
+      if (!map.hasLayer(satTileRef.current)) satTileRef.current.addTo(map);
+      if (!map.hasLayer(labelTileRef.current)) labelTileRef.current.addTo(map);
+    } else {
+      if (map.hasLayer(satTileRef.current)) map.removeLayer(satTileRef.current);
+      if (map.hasLayer(labelTileRef.current)) map.removeLayer(labelTileRef.current);
+      if (!map.hasLayer(streetTileRef.current)) streetTileRef.current.addTo(map);
+    }
+  }, [state.mapLayer]);
+
+  // Fly to center when user selects district or GPS
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.flyTo([state.center.lat, state.center.lng], state.zoom, { duration: 0.7 });
+  }, [state.center.lat, state.center.lng, state.zoom]);
+
+  // Draw polygon, draggable numbered markers, and edge lengths
+  useEffect(() => {
+    const group = overlayGroupRef.current;
+    if (!group) return;
+    group.clearLayers();
+
+    const pts = state.points;
+    if (pts.length === 0) return;
+
+    const latlngs = pts.map((p) => [p.lat, p.lng] as [number, number]);
+
+    if (pts.length >= 3) {
+      L.polygon(latlngs, {
+        color: '#10b981',
+        weight: 2.5,
+        fillColor: '#10b981',
+        fillOpacity: 0.28,
+      }).addTo(group);
+    } else if (pts.length === 2) {
+      L.polyline(latlngs, {
+        color: '#38bdf8',
+        weight: 2.5,
+        dashArray: '6 4',
+      }).addTo(group);
+    }
+
+    const { edgeLengthsFt } = computeGeodesicPolygon(pts);
+    const edgeCount = pts.length >= 3 ? pts.length : pts.length - 1;
+
+    for (let i = 0; i < edgeCount; i++) {
+      const p1 = pts[i];
+      const p2 = pts[(i + 1) % pts.length];
+      const midLat = (p1.lat + p2.lat) / 2;
+      const midLng = (p1.lng + p2.lng) / 2;
+      const ft = edgeLengthsFt[i] ?? 0;
+
+      const labelIcon = L.divIcon({
+        className: '',
+        html: `<div class="bhumi-edge-label">${ft.toFixed(1)} ft</div>`,
+        iconSize: [0, 0],
+      });
+      L.marker([midLat, midLng], { icon: labelIcon, interactive: false }).addTo(group);
+    }
+
+    pts.forEach((pt, idx) => {
+      const icon = L.divIcon({
+        className: '',
+        html: `<div class="bhumi-vertex-pin">${idx + 1}</div>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12],
+      });
+      const marker = L.marker([pt.lat, pt.lng], {
+        icon,
+        draggable: true,
+      }).addTo(group);
+
+      marker.on('dragend', () => {
+        const pos = marker.getLatLng();
+        onMoveRef.current(idx, { lat: pos.lat, lng: pos.lng });
+      });
+    });
+  }, [state.points]);
+
+  return (
+    <div className="relative w-full h-[340px] sm:h-[400px] lg:h-[490px] rounded-xl overflow-hidden border border-slate-800 bg-[#050a12]">
+      <div ref={containerRef} className="w-full h-full z-0" />
+      <div className="pointer-events-none absolute top-3 left-14 z-[400] bg-[#070c14]/90 border border-slate-700/80 rounded-lg px-3 py-1.5">
+        <div className="text-xs font-bold text-emerald-400">
+          सैटेलाइट नाप मोड · {state.points.length} कोने चिन्हित
+        </div>
+        <div className="text-[11px] text-slate-300 mt-0.5">
+          खेत के कोनों पर टैप करें · पिन को खींचकर सही जगह सेट करें
+        </div>
+      </div>
+    </div>
+  );
+}

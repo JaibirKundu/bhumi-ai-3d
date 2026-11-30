@@ -1,0 +1,1186 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookmarkPlus,
+  Check,
+  Copy,
+  Loader2,
+  Mic,
+  MicOff,
+  Send,
+  Share2,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
+} from 'lucide-react';
+import type {
+  FolderId,
+  KhetState,
+  LatLngPoint,
+  MakanState,
+  MarlaStandard,
+  PlotState,
+  SatMapState,
+  SavedRecord,
+  SolutionSummary,
+  Stage3DConfig,
+} from './types/bhumi';
+import {
+  buildDefaultMultiCorner,
+  computeAreaBreakdown,
+  computeBoundaryWall,
+  computeGeodesicPolygon,
+  computeMakanEstimate,
+  computePlotCutting,
+  computeRegistryEstimate,
+  formatINR,
+  formatPatwariString,
+  heronArea,
+  solveMultiCorner,
+  toFeet,
+  unitLabelHi,
+} from './utils/landMath';
+import {
+  buildWhatsAppUrl,
+  hasNumbersOrDimensions,
+  parseSmartQuery,
+  speakHindi,
+  stopSpeaking,
+} from './utils/smartBrain';
+import { Stage3D } from './components/Stage3D';
+import { SatelliteMap } from './components/SatelliteMap';
+import { KhetPanel } from './components/KhetPanel';
+import { PlotPanel } from './components/PlotPanel';
+import { MakanPanel } from './components/MakanPanel';
+import { SatDocsPanel } from './components/SatDocsPanel';
+import { UnitConverterPanel } from './components/UnitConverterPanel';
+import { GeminiAnswerCard, type GeminiAnswerState } from './components/GeminiAnswerCard';
+
+const STORAGE_KEY = 'bhumi_ai_saved_records_v1';
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<ArrayLike<{ transcript: string }>>;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  start: () => void;
+  stop: () => void;
+  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+}
+
+const FOLDERS: Array<{ id: FolderId; label: string; shortLabel: string }> = [
+  { id: 'folderKhet', label: '1. खेत', shortLabel: 'खेत' },
+  { id: 'folderPlot', label: '2. प्लॉट / रूड़ी', shortLabel: 'प्लॉट' },
+  { id: 'folderMakan', label: '3. मकान', shortLabel: 'मकान' },
+  { id: 'folderSatDocs', label: '4. मैप / फर्द', shortLabel: 'मैप/फर्द' },
+  { id: 'folderConverter', label: '5. यूनिट कन्वर्टर', shortLabel: 'कन्वर्टर' },
+];
+
+const QUICK_QUERIES = [
+  '50 foot ki lambhai hai to 1 kanal me chodai kitni hogi',
+  '1 किल्ले में 200 गज के कितने प्लॉट कटेंगे',
+  '70 गज x 30 गज',
+  'हरियाणा में महिला के नाम रजिस्ट्री स्टाम्प ड्यूटी कितनी है',
+  '30x50 2 मंजिल मकान खर्चा',
+];
+
+export default function App() {
+  const [marlaStd, setMarlaStd] = useState<MarlaStandard>(272.25);
+  const [activeFolder, setActiveFolder] = useState<FolderId>('folderKhet');
+  const [smartQuery, setSmartQuery] = useState('');
+  const [queryNotice, setQueryNotice] = useState<string | null>(null);
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [gpsStatus, setGpsStatus] = useState<string | null>(null);
+  const [geminiState, setGeminiState] = useState<GeminiAnswerState>({
+    status: 'idle',
+    mode: 'instant',
+    query: '',
+    answer: '',
+    sources: [],
+    searchQueries: [],
+  });
+
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const geminiAbortRef = useRef<AbortController | null>(null);
+
+  // Folder 1: Khet State (Defaults to exact 1 Haryana Killa: 220 x 198 ft)
+  const [khet, setKhet] = useState<KhetState>({
+    lengthFt: 220,
+    widthFt: 198,
+    action: 'measure',
+    roadFt: 20,
+    khalFt: 0,
+    plotGaj: 200,
+    shares: 2,
+    multiCorner: buildDefaultMultiCorner(5),
+  });
+
+  // Folder 2: Plot & Rudi State
+  const [plot, setPlot] = useState<PlotState>({
+    shape: 'rect',
+    unit: 'ft',
+    length: 60,
+    width: 30,
+    north: 62,
+    south: 58,
+    east: 32,
+    west: 28,
+    diagonal: 0,
+    ratePerGaj: 18000,
+    buyerType: 'female',
+    isUrban: true,
+    wallHeightFt: 6,
+    wallThicknessIn: 9,
+    showWall3D: true,
+  });
+
+  // Folder 3: Makan State
+  const [makan, setMakan] = useState<MakanState>({
+    plotLengthFt: 50,
+    plotWidthFt: 30,
+    floors: 2,
+    coveragePct: 75,
+    quality: 'medium',
+    frontSetbackFt: 8,
+    hasMumty: true,
+  });
+
+  // Folder 4: Satellite Map State (Default: Rohtak, Haryana agricultural belt)
+  const [satMap, setSatMap] = useState<SatMapState>({
+    points: [
+      { lat: 28.8964, lng: 76.6056 },
+      { lat: 28.8964, lng: 76.6064 },
+      { lat: 28.8957, lng: 76.6064 },
+      { lat: 28.8957, lng: 76.6056 },
+    ],
+    mapLayer: 'satellite',
+    center: { lat: 28.89605, lng: 76.606 },
+    zoom: 17,
+  });
+
+  // Folder 5: Bi-directional All-Units Converter State (Default: 1 Marla & 1 Karam)
+  const [converterAreaSqFt, setConverterAreaSqFt] = useState<number>(272.25);
+  const [converterLengthFt, setConverterLengthFt] = useState<number>(5.5);
+
+  // Persistent local saved Patwari history
+  const [savedRecords, setSavedRecords] = useState<SavedRecord[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as SavedRecord[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(savedRecords));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [savedRecords]);
+
+  // Derived computations for 3D Stage and Solution Banner
+  const mcResult = useMemo(() => solveMultiCorner(khet.multiCorner), [khet.multiCorner]);
+
+  const khetCutting = useMemo(
+    () =>
+      computePlotCutting(
+        khet.lengthFt,
+        khet.widthFt,
+        khet.action === 'measure' ? 0 : khet.roadFt,
+        khet.action === 'measure' ? 0 : khet.khalFt,
+        khet.plotGaj,
+      ),
+    [khet.lengthFt, khet.widthFt, khet.action, khet.roadFt, khet.khalFt, khet.plotGaj],
+  );
+
+  const plotComputedFt = useMemo(() => {
+    const lengthFt = toFeet(plot.length, plot.unit);
+    const widthFt = toFeet(plot.width, plot.unit);
+    const northFt = toFeet(plot.north, plot.unit);
+    const southFt = toFeet(plot.south, plot.unit);
+    const eastFt = toFeet(plot.east, plot.unit);
+    const westFt = toFeet(plot.west, plot.unit);
+    const diagFt = toFeet(plot.diagonal, plot.unit);
+
+    let sqFt = 0;
+    let perimeterFt = 0;
+    if (plot.shape === 'rect') {
+      sqFt = lengthFt * widthFt;
+      perimeterFt = 2 * (lengthFt + widthFt);
+    } else {
+      perimeterFt = northFt + southFt + eastFt + westFt;
+      if (diagFt > 0) {
+        const t1 = heronArea(northFt, westFt, diagFt);
+        const t2 = heronArea(southFt, eastFt, diagFt);
+        sqFt =
+          t1.valid && t2.valid
+            ? t1.area + t2.area
+            : ((northFt + southFt) / 2) * ((eastFt + westFt) / 2);
+      } else {
+        sqFt = ((northFt + southFt) / 2) * ((eastFt + westFt) / 2);
+      }
+    }
+    return { lengthFt, widthFt, northFt, southFt, eastFt, westFt, sqFt, perimeterFt };
+  }, [plot]);
+
+  // Master Solution Banner & Report Summary
+  const solution: SolutionSummary = useMemo(() => {
+    const stdName = marlaStd === 272.25 ? 'गांव / पटवारी (272.25 ft²)' : 'शहरी / HSVP (225 ft²)';
+
+    if (activeFolder === 'folderKhet') {
+      if (khet.action === 'multi_corner') {
+        const area = computeAreaBreakdown(mcResult.totalSqFt, marlaStd);
+        const patwari = formatPatwariString(area);
+        const headline = mcResult.valid
+          ? `${khet.multiCorner.corners} कोने खेत: ${patwari}`
+          : 'भुजाओं की नाप जांचें';
+        const subline = mcResult.valid
+          ? `कुल रकबा ${area.acres.toFixed(3)} एकड़ · ${area.sqGaj.toFixed(1)} वर्ग गज़ · परिमाप ${mcResult.perimeterFt.toFixed(1)} फुट`
+          : mcResult.errorMessage || 'अमान्य त्रिकोण भुजाएं';
+        const speechText = mcResult.valid
+          ? `${khet.multiCorner.corners} कोनों के खेत का कुल रकबा ${patwari}, यानी ${area.sqGaj.toFixed(0)} वर्ग गज है।`
+          : 'कृपया खेत की भुजाओं और विकर्ण की सही नाप भरें।';
+
+        return {
+          headline,
+          subline,
+          speechText,
+          area,
+          extraMetrics: [
+            { label: 'कुल एकड़', value: `${area.acres.toFixed(3)} एकड़`, accent: 'emerald' },
+            { label: 'वर्ग गज़', value: `${area.sqGaj.toFixed(1)} गज़`, accent: 'sky' },
+            { label: 'परिमाप', value: `${mcResult.perimeterFt.toFixed(1)} ft`, accent: 'amber' },
+          ],
+          shareReportText: `🧠 Bhumi-AI 3D पटवारी रिपोर्ट (${stdName})\nमोड: ${khet.multiCorner.corners} कोने टेढ़ा खेत (हेरोन विधि)\nकुल रकबा: ${patwari}\nएकड़: ${area.acres.toFixed(4)} | वर्ग गज़: ${area.sqGaj.toFixed(1)} | वर्ग फुट: ${Math.round(area.sqFt)}\nबाउंड्री परिमाप: ${mcResult.perimeterFt.toFixed(1)} फुट`,
+        };
+      }
+
+      if (khet.action === 'cut_plots') {
+        const area = computeAreaBreakdown(khetCutting.netSqFt, marlaStd);
+        const headline = `कुल ${khetCutting.totalPlots} प्लॉट कटेंगे (${khet.plotGaj} गज़ के)`;
+        const subline = `${khet.roadFt} फुट गली (${(khetCutting.roadSqFt / 9).toFixed(0)} गज़) व ${khet.khalFt} फुट खाल घटाकर · शुद्ध रकबा ${area.sqGaj.toFixed(0)} गज़ · शेष ${khetCutting.leftoverGaj.toFixed(1)} गज़`;
+        const speechText = `इस खेत में ${khet.roadFt} फुट की गली काटकर ${khet.plotGaj} गज के कुल ${khetCutting.totalPlots} प्लॉट कटेंगे, और ${khetCutting.leftoverGaj.toFixed(0)} गज जमीन शेष बचेगी।`;
+
+        return {
+          headline,
+          subline,
+          speechText,
+          area,
+          extraMetrics: [
+            { label: 'कटने वाले प्लॉट', value: `${khetCutting.totalPlots} प्लॉट`, accent: 'emerald' },
+            { label: 'गली / रास्ता रकबा', value: `${(khetCutting.roadSqFt / 9).toFixed(0)} गज़`, accent: 'amber' },
+            { label: 'शुद्ध प्लॉट रकबा', value: `${area.sqGaj.toFixed(0)} गज़`, accent: 'sky' },
+          ],
+          shareReportText: `🧠 Bhumi-AI 3D प्लॉट कटिंग रिपोर्ट (${stdName})\nखेत साइज: ${khet.lengthFt} × ${khet.widthFt} फुट\nगली: ${khet.roadFt} फुट | खाल: ${khet.khalFt} फुट\nप्लॉट साइज: ${khet.plotGaj} वर्ग गज़\nकुल प्लॉट: ${khetCutting.totalPlots} प्लॉट\nशेष जमीन: ${khetCutting.leftoverGaj.toFixed(1)} वर्ग गज़`,
+        };
+      }
+
+      if (khet.action === 'bantwara') {
+        const netArea = computeAreaBreakdown(khetCutting.netSqFt, marlaStd);
+        const shareSqFt = khetCutting.netSqFt / Math.max(2, khet.shares);
+        const shareArea = computeAreaBreakdown(shareSqFt, marlaStd);
+        const sharePatwari = formatPatwariString(shareArea);
+        const headline = `प्रति हिस्सा (${khet.shares} भाई): ${sharePatwari}`;
+        const subline = `रास्ता (${khet.roadFt} ft) व खाल (${khet.khalFt} ft) घटाकर प्रति हिस्सा ${shareArea.sqGaj.toFixed(1)} वर्ग गज़ · कुल शुद्ध रकबा ${formatPatwariString(netArea)}`;
+        const speechText = `${khet.roadFt} फुट रास्ता घटाकर ${khet.shares} भाइयों के बंटवारे में हर हिस्से में ${sharePatwari}, यानी ${shareArea.sqGaj.toFixed(0)} वर्ग गज जमीन आएगी।`;
+
+        return {
+          headline,
+          subline,
+          speechText,
+          area: netArea,
+          extraMetrics: [
+            { label: `1 हिस्सेदार (${khet.shares} में से)`, value: `${shareArea.sqGaj.toFixed(1)} गज़`, accent: 'emerald' },
+            { label: 'रास्ता + खाल रकबा', value: `${((khetCutting.roadSqFt + khetCutting.khalSqFt) / 9).toFixed(1)} गज़`, accent: 'amber' },
+            { label: 'कुल शुद्ध रकबा', value: `${netArea.acres.toFixed(3)} एकड़`, accent: 'sky' },
+          ],
+          shareReportText: `🧠 Bhumi-AI 3D खेत बंटवारा रिपोर्ट (${stdName})\nखेत: ${khet.lengthFt} × ${khet.widthFt} फुट\nरास्ता: ${khet.roadFt} फुट | खाल: ${khet.khalFt} फुट\nकुल हिस्सेदार: ${khet.shares}\nप्रति हिस्सा: ${sharePatwari} (${shareArea.sqGaj.toFixed(1)} गज़)`,
+        };
+      }
+
+      // Straight Measure
+      const sqFt = khet.lengthFt * khet.widthFt;
+      const area = computeAreaBreakdown(sqFt, marlaStd);
+      const patwari = formatPatwariString(area);
+      const headline = `कुल खेत रकबा: ${patwari}`;
+      const subline = `${khet.lengthFt} × ${khet.widthFt} फुट = ${area.sqGaj.toLocaleString('en-IN', { maximumFractionDigits: 1 })} वर्ग गज़ · ${area.acres.toFixed(3)} एकड़ · ${area.puccaBigha.toFixed(2)} पक्का बीघा`;
+      const speechText = `इस खेत का कुल क्षेत्रफल ${patwari}, यानी ${area.sqGaj.toFixed(0)} वर्ग गज और ${area.acres.toFixed(2)} एकड़ है।`;
+
+      return {
+        headline,
+        subline,
+        speechText,
+        area,
+        extraMetrics: [
+          { label: 'एकड़ / किल्ला', value: `${area.acres.toFixed(3)} एकड़`, accent: 'emerald' },
+          { label: 'वर्ग गज़', value: `${area.sqGaj.toFixed(1)} गज़`, accent: 'sky' },
+          { label: 'वर्ग फुट', value: `${Math.round(area.sqFt).toLocaleString('en-IN')} ft²`, accent: 'amber' },
+        ],
+        shareReportText: `🧠 Bhumi-AI 3D खेत नाप रिपोर्ट (${stdName})\nसाइज: ${khet.lengthFt} × ${khet.widthFt} फुट\nपटवारी रकबा: ${patwari}\nएकड़: ${area.acres.toFixed(4)} | वर्ग गज़: ${area.sqGaj.toFixed(1)} | वर्ग फुट: ${Math.round(area.sqFt)}`,
+      };
+    }
+
+    if (activeFolder === 'folderPlot') {
+      const area = computeAreaBreakdown(plotComputedFt.sqFt, marlaStd);
+      const reg = computeRegistryEstimate(
+        area.sqGaj,
+        plot.ratePerGaj,
+        plot.buyerType,
+        plot.isUrban,
+      );
+      const wall = computeBoundaryWall(
+        plotComputedFt.perimeterFt,
+        plot.wallHeightFt,
+        plot.wallThicknessIn,
+      );
+      const patwari = formatPatwariString(area);
+      const headline = `प्लॉट रकबा: ${area.sqGaj.toFixed(2)} वर्ग गज़ (${patwari})`;
+      const subline = `अनुमानित कीमत ${formatINR(reg.propertyValue)} · रजिस्ट्री खर्च ${formatINR(reg.stampDuty + reg.regFee)} · चारदीवारी ईंटें ${wall.totalBricks.toLocaleString('en-IN')}`;
+      const speechText = `यह प्लॉट ${area.sqGaj.toFixed(1)} वर्ग गज, यानी ${patwari} का है। इसकी अनुमानित कीमत ${formatINR(reg.propertyValue)} है।`;
+
+      return {
+        headline,
+        subline,
+        speechText,
+        area,
+        extraMetrics: [
+          { label: 'वर्ग गज़', value: `${area.sqGaj.toFixed(1)} गज़`, accent: 'emerald' },
+          { label: 'कुल कीमत + रजिस्ट्री', value: formatINR(reg.totalCost), accent: 'amber' },
+          { label: 'चारदीवारी खर्च', value: formatINR(wall.estimatedCost), accent: 'sky' },
+        ],
+        shareReportText: `🧠 Bhumi-AI 3D प्लॉट/रूड़ी रिपोर्ट (${stdName})\nआकार: ${plot.shape === 'rect' ? `${plot.length} × ${plot.width} ${unitLabelHi(plot.unit)}` : `उत्तर ${plot.north}, दक्षिण ${plot.south}, पूर्व ${plot.east}, पश्चिम ${plot.west} ${unitLabelHi(plot.unit)}`}\nकुल क्षेत्रफल: ${area.sqGaj.toFixed(2)} गज़ (${patwari})\nभाव: ₹${plot.ratePerGaj}/गज़ | कुल कीमत: ${formatINR(reg.propertyValue)}\nस्टाम्प ड्यूटी (${reg.stampPct}%): ${formatINR(reg.stampDuty)}\nचारदीवारी (${plot.wallHeightFt} ft): ${wall.totalBricks} ईंटें, ${wall.cementBags} सीमेंट बैग`,
+      };
+    }
+
+    if (activeFolder === 'folderMakan') {
+      const est = computeMakanEstimate(
+        makan.plotLengthFt,
+        makan.plotWidthFt,
+        makan.floors,
+        makan.coveragePct,
+        makan.quality,
+      );
+      const area = computeAreaBreakdown(est.plotSqFt, marlaStd);
+      const headline = `${makan.floors} मंजिल मकान बजट: ${formatINR(est.totalCost)}`;
+      const subline = `कुल निर्माण ${est.totalBuiltUpSqFt.toLocaleString('en-IN')} ft² · ${est.cementBags} सीमेंट कट्टे · ${est.steelTons.toFixed(2)} टन सरिया · ${est.bricks.toLocaleString('en-IN')} ईंटें`;
+      const speechText = `${makan.plotWidthFt} बाई ${makan.plotLengthFt} फुट प्लॉट पर ${makan.floors} मंजिल मकान का कुल निर्माण क्षेत्र ${est.totalBuiltUpSqFt} वर्ग फुट और अनुमानित खर्च ${formatINR(est.totalCost)} होगा।`;
+
+      return {
+        headline,
+        subline,
+        speechText,
+        area,
+        extraMetrics: [
+          { label: 'कुल बजट', value: formatINR(est.totalCost), accent: 'emerald' },
+          { label: 'सीमेंट · सरिया', value: `${est.cementBags} बैग · ${est.steelTons.toFixed(1)}T`, accent: 'sky' },
+          { label: 'कुल ईंटें', value: `${est.bricks.toLocaleString('en-IN')}`, accent: 'amber' },
+        ],
+        shareReportText: `🧠 Bhumi-AI 3D मकान निर्माण रिपोर्ट\nप्लॉट: ${makan.plotWidthFt} × ${makan.plotLengthFt} फुट (${area.sqGaj.toFixed(0)} गज़)\nमंजिल: ${makan.floors} | कवर्ड एरिया: ${makan.coveragePct}%\nकुल बिल्ट-अप: ${est.totalBuiltUpSqFt} ft²\nअनुमानित खर्च: ${formatINR(est.totalCost)}\nसीमेंट: ${est.cementBags} बैग | सरिया: ${est.steelKg} kg | ईंटें: ${est.bricks} | रेत: ${est.sandCft} cft`,
+      };
+    }
+
+    if (activeFolder === 'folderConverter') {
+      const area = computeAreaBreakdown(converterAreaSqFt, marlaStd);
+      const patwari = formatPatwariString(area);
+      const karamDiv = marlaStd === 272.25 ? 5.5 : 5.0;
+      const karamLen = converterLengthFt / karamDiv;
+      const gajLen = converterLengthFt / 3;
+      const meterLen = converterLengthFt / 3.280839895;
+
+      const headline = `कन्वर्टर रकबा: ${area.marlasTotal.toFixed(2)} मरला (${area.sqGaj.toFixed(2)} वर्ग गज़)`;
+      const subline = `पटवारी हिसाब: ${patwari} · ${Math.round(area.sqFt).toLocaleString('en-IN')} ft² | लंबाई: ${converterLengthFt.toFixed(2)} ft = ${karamLen.toFixed(2)} करम = ${meterLen.toFixed(2)} मी.`;
+      const speechText = `कन्वर्टर में वर्तमान क्षेत्रफल ${patwari}, यानी ${area.sqGaj.toFixed(1)} वर्ग गज और ${area.sqFt.toFixed(0)} वर्ग फुट है।`;
+
+      return {
+        headline,
+        subline,
+        speechText,
+        area,
+        extraMetrics: [
+          { label: 'कनाल · मरला', value: `${area.kanalsTotal.toFixed(2)} · ${area.marlasTotal.toFixed(2)}`, accent: 'emerald' },
+          { label: 'वर्ग गज़ · वर्ग फुट', value: `${area.sqGaj.toFixed(1)} · ${Math.round(area.sqFt)}`, accent: 'sky' },
+          { label: 'लंबाई (करम · गज़)', value: `${karamLen.toFixed(2)} करम · ${gajLen.toFixed(2)} गज़`, accent: 'amber' },
+        ],
+        shareReportText: `🧠 Bhumi-AI 3D यूनिट कन्वर्टर रिपोर्ट (${stdName})\n--- क्षेत्रफल (Area) ---\nवर्ग फुट: ${area.sqFt.toFixed(2)} ft²\nवर्ग गज़: ${area.sqGaj.toFixed(2)} गज़\nसरसाही: ${(area.sqFt / (marlaStd / 9)).toFixed(2)} | मरला: ${area.marlasTotal.toFixed(3)} | कनाल: ${area.kanalsTotal.toFixed(4)}\nएकड़/किल्ला: ${area.acres.toFixed(4)} | हेक्टेयर: ${area.hectare.toFixed(5)}\n--- लंबाई (Length) ---\nफुट: ${converterLengthFt.toFixed(2)} ft | गज़: ${gajLen.toFixed(2)} | करम (${karamDiv} ft): ${karamLen.toFixed(2)} | मीटर: ${meterLen.toFixed(3)} m`,
+      };
+    }
+
+    // Folder 4: Satellite Map
+    const geo = computeGeodesicPolygon(satMap.points);
+    const area = computeAreaBreakdown(geo.sqFt, marlaStd);
+    const patwari = formatPatwariString(area);
+    const headline =
+      satMap.points.length >= 3
+        ? `सैटेलाइट नाप: ${patwari}`
+        : 'मैप पर कम से कम 3 कोने चुनें';
+    const subline =
+      satMap.points.length >= 3
+        ? `${area.acres.toFixed(4)} एकड़ · ${area.sqGaj.toFixed(1)} वर्ग गज़ · परिमाप ${geo.perimeterFt.toFixed(1)} फुट (${satMap.points.length} कोने)`
+        : 'अपने खेत के चारों कोनों पर सैटेलाइट मैप में क्लिक करें, रकबा अपने आप निकल आएगा।';
+    const speechText =
+      satMap.points.length >= 3
+        ? `सैटेलाइट मैप के अनुसार इस चिन्हित जमीन का कुल क्षेत्रफल ${patwari}, यानी ${area.sqGaj.toFixed(0)} वर्ग गज है।`
+        : 'कृपया सैटेलाइट मैप पर कम से कम तीन कोने चिन्हित करें।';
+
+    return {
+      headline,
+      subline,
+      speechText,
+      area,
+      extraMetrics: [
+        { label: 'एकड़ / किल्ला', value: `${area.acres.toFixed(4)} एकड़`, accent: 'emerald' },
+        { label: 'वर्ग गज़', value: `${area.sqGaj.toFixed(1)} गज़`, accent: 'sky' },
+        { label: 'परिमाप', value: `${geo.perimeterFt.toFixed(1)} ft`, accent: 'amber' },
+      ],
+      shareReportText: `🧠 Bhumi-AI 3D सैटेलाइट मैप नाप रिपोर्ट (${stdName})\nचिन्हित कोने: ${satMap.points.length}\nपटवारी रकबा: ${patwari}\nएकड़: ${area.acres.toFixed(4)} | वर्ग गज़: ${area.sqGaj.toFixed(1)} | वर्ग फुट: ${Math.round(area.sqFt)}\nबाउंड्री परिमाप: ${geo.perimeterFt.toFixed(1)} फुट`,
+    };
+  }, [activeFolder, converterAreaSqFt, converterLengthFt, khet, khetCutting, makan, marlaStd, mcResult, plot, plotComputedFt, satMap.points]);
+
+  // Build 3D Stage configuration object
+  const stage3DConfig: Stage3DConfig = useMemo(() => {
+    let hudTitle = 'खेत 3D मोड सक्रिय';
+    let hudDims = `${khet.lengthFt} ft × ${khet.widthFt} ft`;
+
+    if (activeFolder === 'folderKhet') {
+      if (khet.action === 'multi_corner') {
+        hudTitle = `टेढ़ा खेत (${khet.multiCorner.corners} कोने) 3D`;
+        hudDims = `परिमाप ${mcResult.perimeterFt.toFixed(0)} ft · ${mcResult.triangles.length} त्रिकोण`;
+      } else if (khet.action === 'bantwara') {
+        hudTitle = `खेत बंटवारा (${khet.shares} हिस्से) 3D`;
+        hudDims = `${khet.lengthFt}×${khet.widthFt} ft · रास्ता ${khet.roadFt} ft`;
+      } else if (khet.action === 'cut_plots') {
+        hudTitle = `प्लॉट कटिंग (${khetCutting.totalPlots} प्लॉट) 3D`;
+        hudDims = `${khet.plotGaj} गज़/प्लॉट · गली ${khet.roadFt} ft`;
+      }
+    } else if (activeFolder === 'folderPlot') {
+      hudTitle = plot.shape === 'rudi' ? 'टेढ़ी रूड़ी (4 भुजा) 3D' : 'प्लॉट व चारदीवारी 3D';
+      hudDims =
+        plot.shape === 'rect'
+          ? `${plotComputedFt.lengthFt.toFixed(1)} × ${plotComputedFt.widthFt.toFixed(1)} ft`
+          : `N:${plotComputedFt.northFt.toFixed(0)} S:${plotComputedFt.southFt.toFixed(0)} E:${plotComputedFt.eastFt.toFixed(0)} W:${plotComputedFt.westFt.toFixed(0)} ft`;
+    } else if (activeFolder === 'folderMakan') {
+      hudTitle = `मकान 3D मॉडल (${makan.floors} मंजिल)`;
+      hudDims = `प्लॉट ${makan.plotWidthFt} × ${makan.plotLengthFt} ft · कवर्ड ${makan.coveragePct}%`;
+    }
+
+    return {
+      folder: activeFolder,
+      khet,
+      plot,
+      makan,
+      multiCornerPoints: mcResult.points,
+      plotComputedFt: {
+        lengthFt: plotComputedFt.lengthFt,
+        widthFt: plotComputedFt.widthFt,
+        northFt: plotComputedFt.northFt,
+        southFt: plotComputedFt.southFt,
+        eastFt: plotComputedFt.eastFt,
+        westFt: plotComputedFt.westFt,
+      },
+      khetPlotGrid: {
+        totalPlots: khetCutting.totalPlots,
+        cols: khetCutting.cols,
+        rows: khetCutting.rows,
+        plotWidthFt: khetCutting.plotWidthFt,
+        plotDepthFt: khetCutting.plotDepthFt,
+      },
+      hudTitle,
+      hudDims,
+    };
+  }, [activeFolder, khet, khetCutting, makan, mcResult, plot, plotComputedFt]);
+
+  // Smart AI Command execution:
+  // 1) ALL math, reverse-dimension, plot cutting, bantwara, house & unit queries execute in 0ms locally (ZERO API call, ZERO spinner)
+  // 2) ONLY general-knowledge queries with NO numbers/dimensions call Gemini API + Google Search
+  const handleRunQuery = async (overrideQuery?: string) => {
+    const text = (overrideQuery ?? smartQuery).trim();
+    if (!text) return;
+    if (overrideQuery !== undefined) setSmartQuery(overrideQuery);
+
+    // Abort any earlier remote request
+    geminiAbortRef.current?.abort();
+    setQueryNotice(null);
+
+    // 1. 0ms Local JavaScript Smart Parser
+    const patch = parseSmartQuery(text, marlaStd);
+    if (patch) {
+      if (patch.folder) setActiveFolder(patch.folder);
+      if (patch.khetPatch) setKhet((prev) => ({ ...prev, ...patch.khetPatch }));
+      if (patch.plotPatch) setPlot((prev) => ({ ...prev, ...patch.plotPatch }));
+      if (patch.makanPatch) setMakan((prev) => ({ ...prev, ...patch.makanPatch }));
+      if (typeof patch.converterAreaSqFt === 'number') {
+        setConverterAreaSqFt(patch.converterAreaSqFt);
+      }
+      if (typeof patch.converterLengthFt === 'number') {
+        setConverterLengthFt(patch.converterLengthFt);
+      }
+
+      const formattedAnswer = [
+        patch.instantHeadline,
+        ...patch.instantBullets.map((b) => `- ${b}`),
+      ].join('\n');
+
+      setGeminiState({
+        status: 'success',
+        mode: 'instant',
+        query: text,
+        answer: formattedAnswer,
+        sources: [],
+        searchQueries: [],
+        localActionNote: patch.customMessage,
+      });
+      return;
+    }
+
+    // If query has numbers/dimensions that weren't recognized as a formula, give an instant local guidance card without calling external API
+    if (hasNumbersOrDimensions(text)) {
+      setGeminiState({
+        status: 'success',
+        mode: 'instant',
+        query: text,
+        answer: [
+          'इस संख्या/नाप को सीधे इन आसान तरीकों से पूछें:',
+          '- उल्टी नाप के लिए: "50 foot ki lambhai hai to 1 kanal me chodai kitni hogi"',
+          '- प्लॉट कटिंग के लिए: "1 kille me 200 gaj ke kitne plot katenge"',
+          '- सीधे क्षेत्रफल के लिए: "70 gaj x 30 gaj" या "40 karam x 36 karam"',
+          '- यूनिट बदलने के लिए: "4 kanal 10 marle kitne gaj" या "1 karam me kitne foot"',
+        ].join('\n'),
+        sources: [],
+        searchQueries: [],
+        localActionNote: null,
+      });
+      return;
+    }
+
+    // 2. General-knowledge query with NO numbers/dimensions -> call Gemini + Google Search
+    const controller = new AbortController();
+    geminiAbortRef.current = controller;
+
+    setGeminiState({
+      status: 'loading',
+      mode: 'gemini',
+      query: text,
+      answer: '',
+      sources: [],
+      searchQueries: [],
+      localActionNote: null,
+    });
+
+    try {
+      const res = await fetch('/api/gemini/bhumi-query', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          query: text,
+          marlaStd,
+          activeFolder,
+          localSummary: `${solution.headline} (${solution.subline})`,
+        }),
+      });
+
+      let data: {
+        answer?: string;
+        sources?: Array<{ title: string; uri: string }>;
+        searchQueries?: string[];
+        error?: string;
+      } = {};
+
+      try {
+        data = (await res.json()) as typeof data;
+      } catch {
+        data = { error: 'सर्वर से सही उत्तर नहीं मिला। कृपया दोबारा प्रयास करें।' };
+      }
+
+      if (!res.ok || !data.answer) {
+        setGeminiState({
+          status: 'error',
+          mode: 'gemini',
+          query: text,
+          answer: '',
+          sources: [],
+          searchQueries: [],
+          errorMessage:
+            data.error || 'इस समय ऑनलाइन जानकारी उपलब्ध नहीं हो सकी। कृपया थोड़ी देर बाद प्रयास करें।',
+          localActionNote: null,
+        });
+        return;
+      }
+
+      setGeminiState({
+        status: 'success',
+        mode: 'gemini',
+        query: text,
+        answer: data.answer,
+        sources: Array.isArray(data.sources) ? data.sources : [],
+        searchQueries: Array.isArray(data.searchQueries) ? data.searchQueries : [],
+        localActionNote: null,
+      });
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      setGeminiState({
+        status: 'error',
+        mode: 'gemini',
+        query: text,
+        answer: '',
+        sources: [],
+        searchQueries: [],
+        errorMessage: 'नेटवर्क या सर्वर से संपर्क नहीं हो सका। कृपया दोबारा प्रयास करें।',
+        localActionNote: null,
+      });
+    }
+  };
+
+  // Voice Recognition (Hindi hi-IN)
+  const handleToggleVoice = () => {
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setQueryNotice('इस ब्राउज़र में वॉइस इनपुट उपलब्ध नहीं है — कृपया ऊपर बॉक्स में लिखकर पूछें।');
+      return;
+    }
+
+    const rec = new SpeechRec();
+    rec.lang = 'hi-IN';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (ev) => {
+      const spoken = ev.results?.[0]?.[0]?.transcript || '';
+      if (spoken) {
+        setSmartQuery(spoken);
+        handleRunQuery(spoken);
+      }
+      setListening(false);
+    };
+    rec.onerror = () => {
+      setListening(false);
+      setQueryNotice('माइक्रोफ़ोन अनुमति नहीं मिली या आवाज़ स्पष्ट नहीं थी।');
+    };
+    rec.onend = () => setListening(false);
+
+    recognitionRef.current = rec;
+    setListening(true);
+    setQueryNotice('सुन रहे हैं… बोलिए जैसे "1 किल्ले में 200 गज के कितने प्लॉट कटेंगे"');
+    rec.start();
+  };
+
+  // Hindi TTS Audio Answer
+  const handleToggleSpeak = () => {
+    if (speaking) {
+      stopSpeaking();
+      setSpeaking(false);
+      return;
+    }
+    const ok = speakHindi(solution.speechText);
+    if (ok) {
+      setSpeaking(true);
+      window.setTimeout(() => setSpeaking(false), 7500);
+    } else {
+      setQueryNotice('इस डिवाइस पर आवाज़ (TTS) उपलब्ध नहीं है।');
+    }
+  };
+
+  // Copy Report
+  const handleCopyReport = async () => {
+    try {
+      await navigator.clipboard.writeText(solution.shareReportText);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  // Save current measurement to Patwari History
+  const handleSaveCurrent = () => {
+    const folderNames: Record<FolderId, string> = {
+      folderKhet: 'खेत नाप',
+      folderPlot: 'प्लॉट/रूड़ी',
+      folderMakan: 'मकान बजट',
+      folderSatDocs: 'सैटेलाइट मैप',
+      folderConverter: 'यूनिट कन्वर्टर',
+    };
+    const newRec: SavedRecord = {
+      id: `${Date.now()}`,
+      title: folderNames[activeFolder],
+      folder: activeFolder,
+      timestamp: new Date().toLocaleString('hi-IN', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      headline: solution.headline,
+      subline: solution.subline,
+      sqFt: solution.area.sqFt,
+      sqGaj: solution.area.sqGaj,
+      marlaStd,
+    };
+    setSavedRecords((prev) => [newRec, ...prev].slice(0, 25));
+    setQueryNotice('नाप पर्ची इतिहास (मैप/फर्द फोल्डर) में सेव हो गई।');
+  };
+
+  // Satellite GPS Location
+  const handleLocateGps = () => {
+    if (!('geolocation' in navigator)) {
+      setGpsStatus('इस डिवाइस पर GPS उपलब्ध नहीं है। ऊपर से अपना जिला चुनें।');
+      return;
+    }
+    setGpsStatus('आपकी GPS लोकेशन खोजी जा रही है…');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const pt: LatLngPoint = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        };
+        setSatMap((prev) => ({ ...prev, center: pt, zoom: 18 }));
+        setGpsStatus(
+          `लोकेशन मिल गई (${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}) — अब खेत के कोनों पर टैप करें।`,
+        );
+      },
+      () => {
+        setGpsStatus('GPS अनुमति अस्वीकृत हुई — आप सीधे जिला चुनकर सैटेलाइट पर नाप सकते हैं।');
+      },
+      { enableHighAccuracy: true, timeout: 8000 },
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-[#070c14] text-slate-100 flex flex-col">
+      {/* STRICT 3-ZONE TOP BAR CONTRACT */}
+      <header className="sticky top-0 z-50 bg-[#070c14]/95 border-b border-slate-800/90">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
+          {/* Zone 1: Single-line brand wordmark */}
+          <a
+            href="#top"
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveFolder('folderKhet');
+            }}
+            className="text-base sm:text-lg font-extrabold tracking-tight text-emerald-400 whitespace-nowrap shrink-0"
+          >
+            Bhumi-AI 3D
+          </a>
+
+          {/* Zone 2: 4 clean single-line navigation links */}
+          <nav className="hidden md:flex items-center gap-7 text-sm font-semibold">
+            {FOLDERS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setActiveFolder(f.id)}
+                className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeFolder === f.id
+                    ? 'border-emerald-400 text-emerald-300'
+                    : 'border-transparent text-slate-400 hover:text-slate-100'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Zone 3: 1 Primary CTA */}
+          <button
+            type="button"
+            onClick={() => setShareOpen(true)}
+            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span>रिपोर्ट शेयर</span>
+          </button>
+        </div>
+      </header>
+
+      {/* MAIN WORKSPACE CONTAINER */}
+      <main id="top" className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 py-4 space-y-4">
+        {/* WORKSPACE TOOLBAR: Smart AI Command Bar + Patwari/HSVP Standard Switch */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+          {/* Smart Hindi Command Bar */}
+          <div className="lg:col-span-8 flex items-center gap-2 bg-[#0f1724] border border-emerald-500/45 rounded-xl p-1.5">
+            <input
+              type="text"
+              value={smartQuery}
+              onChange={(e) => setSmartQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleRunQuery();
+              }}
+              placeholder="पूछें: '1 किल्ले में 200 गज के कितने प्लॉट कटेंगे' या '70 गज x 30 गज'"
+              className="flex-1 min-w-0 bg-transparent px-2.5 py-1.5 text-sm font-medium text-slate-100 placeholder:text-slate-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleToggleVoice}
+              title="बोलकर पूछें (हिन्दी वॉइस)"
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                listening
+                  ? 'bg-red-500 text-white'
+                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+              }`}
+            >
+              {listening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{listening ? 'सुन रहे…' : 'बोलें'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleRunQuery()}
+              disabled={geminiState.status === 'loading'}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-70 text-slate-950 text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {geminiState.status === 'loading' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Zap className="w-3.5 h-3.5" />
+              )}
+              <span>{geminiState.status === 'loading' ? 'खोज रहे…' : 'हल करें'}</span>
+            </button>
+          </div>
+
+          {/* Rural/Patwari vs Urban/HSVP Standard Segmented Control */}
+          <div className="lg:col-span-4 flex items-center gap-1 p-1 bg-[#0f1724] border border-slate-800 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setMarlaStd(272.25)}
+              className={`flex-1 py-2 px-2.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                marlaStd === 272.25
+                  ? 'bg-slate-100 text-slate-950'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              गांव / पटवारी (272.25 ft²)
+            </button>
+            <button
+              type="button"
+              onClick={() => setMarlaStd(225)}
+              className={`flex-1 py-2 px-2.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                marlaStd === 225
+                  ? 'bg-slate-100 text-slate-950'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              शहरी / HSVP (225 ft²)
+            </button>
+          </div>
+        </section>
+
+        {/* Quick Command Examples & Notice */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <span className="text-slate-500 font-medium whitespace-nowrap shrink-0">
+              तुरंत पूछें:
+            </span>
+            {QUICK_QUERIES.map((q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => handleRunQuery(q)}
+                className="px-2.5 py-1 rounded-md bg-[#0f1724] border border-slate-800 hover:border-emerald-500/60 text-slate-300 hover:text-emerald-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+          {queryNotice && (
+            <div className="text-emerald-300 font-medium flex items-center gap-2">
+              <span>{queryNotice}</span>
+              <button
+                type="button"
+                onClick={() => setQueryNotice(null)}
+                className="text-slate-500 hover:text-slate-300 cursor-pointer"
+                aria-label="संदेश बंद करें"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* INSTANT 0ms / GEMINI + GOOGLE SEARCH VERIFIED ANSWER CARD (Right below search bar) */}
+        <GeminiAnswerCard
+          state={geminiState}
+          onClose={() =>
+            setGeminiState({
+              status: 'idle',
+              mode: 'instant',
+              query: '',
+              answer: '',
+              sources: [],
+              searchQueries: [],
+            })
+          }
+          onSpeak={(text) => {
+            speakHindi(text);
+          }}
+        />
+
+        {/* Mobile 5-Folder Tabs (shown below md breakpoint) */}
+        <div className="grid grid-cols-5 gap-1 md:hidden">
+          {FOLDERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setActiveFolder(f.id)}
+              className={`py-2.5 px-1 rounded-lg text-[11px] font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer truncate ${
+                activeFolder === f.id
+                  ? 'bg-emerald-500/15 border-emerald-500 text-emerald-300'
+                  : 'bg-[#0f1724] border-slate-800 text-slate-400'
+              }`}
+            >
+              {f.shortLabel}
+            </button>
+          ))}
+        </div>
+
+        {/* FOLDER 5: DEDICATED FULL-WIDTH ALL-UNITS BI-DIRECTIONAL CONVERTER */}
+        {activeFolder === 'folderConverter' ? (
+          <section className="space-y-4">
+            {/* INSTANT SOLUTION BANNER */}
+            <div className="bg-[#0f1724] border border-emerald-500/50 rounded-xl p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="text-lg sm:text-xl font-extrabold text-emerald-400 tracking-tight leading-snug">
+                    {solution.headline}
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">
+                    {solution.subline}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleToggleSpeak}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      speaking
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                    }`}
+                  >
+                    {speaking ? (
+                      <VolumeX className="w-3.5 h-3.5" />
+                    ) : (
+                      <Volume2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>{speaking ? 'रोकें' : 'सुनें'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveCurrent}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <BookmarkPlus className="w-3.5 h-3.5" />
+                    <span>सेव</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <UnitConverterPanel
+              marlaStd={marlaStd}
+              areaSqFt={converterAreaSqFt}
+              lengthFt={converterLengthFt}
+              onAreaChange={setConverterAreaSqFt}
+              onLengthChange={setConverterLengthFt}
+            />
+          </section>
+        ) : (
+        /* PRIMARY 2-COLUMN DESKTOP LAYOUT: 3D/MAP ANCHOR (LEFT) + ACTIVE FOLDER WORKSPACE (RIGHT) */
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* LEFT ANCHOR: Live 3D Stage OR Satellite Map + Instant Solution Banner */}
+          <div className="lg:col-span-7 space-y-4">
+            {activeFolder === 'folderSatDocs' ? (
+              <SatelliteMap
+                state={satMap}
+                onAddPoint={(pt) =>
+                  setSatMap((prev) => ({ ...prev, points: [...prev.points, pt] }))
+                }
+                onMovePoint={(index, pt) =>
+                  setSatMap((prev) => {
+                    const next = [...prev.points];
+                    next[index] = pt;
+                    return { ...prev, points: next };
+                  })
+                }
+              />
+            ) : (
+              <Stage3D config={stage3DConfig} />
+            )}
+
+            {/* INSTANT SOLUTION BANNER */}
+            <div className="bg-[#0f1724] border border-emerald-500/50 rounded-xl p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="text-lg sm:text-xl font-extrabold text-emerald-400 tracking-tight leading-snug">
+                    {solution.headline}
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">
+                    {solution.subline}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleToggleSpeak}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      speaking
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                    }`}
+                  >
+                    {speaking ? (
+                      <VolumeX className="w-3.5 h-3.5" />
+                    ) : (
+                      <Volume2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>{speaking ? 'रोकें' : 'सुनें'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveCurrent}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <BookmarkPlus className="w-3.5 h-3.5" />
+                    <span>सेव</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 3 High-Contrast Tabular KPI Readouts */}
+              <div className="grid grid-cols-3 gap-3 mt-4 pt-3 border-t border-slate-800">
+                {solution.extraMetrics.map((m) => (
+                  <div key={m.label}>
+                    <div className="text-[11px] font-medium text-slate-400">{m.label}</div>
+                    <div
+                      className={`text-sm sm:text-base font-mono tabular-nums font-extrabold mt-0.5 ${
+                        m.accent === 'emerald'
+                          ? 'text-emerald-400'
+                          : m.accent === 'amber'
+                            ? 'text-amber-400'
+                            : 'text-sky-400'
+                      }`}
+                    >
+                      {m.value}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT WORKSPACE: Strictly 1 Active Folder Panel */}
+          <div className="lg:col-span-5">
+            {activeFolder === 'folderKhet' && (
+              <KhetPanel khet={khet} marlaStd={marlaStd} onChange={setKhet} />
+            )}
+            {activeFolder === 'folderPlot' && (
+              <PlotPanel plot={plot} marlaStd={marlaStd} onChange={setPlot} />
+            )}
+            {activeFolder === 'folderMakan' && (
+              <MakanPanel makan={makan} onChange={setMakan} />
+            )}
+            {activeFolder === 'folderSatDocs' && (
+              <SatDocsPanel
+                satMap={satMap}
+                marlaStd={marlaStd}
+                savedRecords={savedRecords}
+                gpsStatus={gpsStatus}
+                onJumpLocation={(center, zoom = 16) =>
+                  setSatMap((prev) => ({ ...prev, center, zoom }))
+                }
+                onLocateGps={handleLocateGps}
+                onUndoPoint={() =>
+                  setSatMap((prev) => ({ ...prev, points: prev.points.slice(0, -1) }))
+                }
+                onClearPoints={() => setSatMap((prev) => ({ ...prev, points: [] }))}
+                onToggleLayer={(mapLayer) => setSatMap((prev) => ({ ...prev, mapLayer }))}
+                onSaveCurrent={handleSaveCurrent}
+                onDeleteRecord={(id) =>
+                  setSavedRecords((prev) => prev.filter((r) => r.id !== id))
+                }
+              />
+            )}
+          </div>
+        </section>
+        )}
+      </main>
+
+      {/* CLEAN PATWARI REPORT & WHATSAPP SHARE MODAL */}
+      {shareOpen && (
+        <div
+          className="fixed inset-0 z-[1000] bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setShareOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-[#0f1724] border border-slate-700 rounded-xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h3 className="text-sm font-bold text-emerald-400">
+                पटवारी नाप रिपोर्ट व WhatsApp शेयर
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShareOpen(false)}
+                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <pre className="whitespace-pre-wrap text-xs font-mono leading-relaxed bg-[#070c14] border border-slate-800 rounded-lg p-3.5 text-slate-200 max-h-60 overflow-y-auto">
+              {solution.shareReportText}
+            </pre>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={handleCopyReport}
+                className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {copied ? (
+                  <>
+                    <Check className="w-4 h-4 text-emerald-400" />
+                    <span>कॉपी हो गया</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" />
+                    <span>रिपोर्ट कॉपी करें</span>
+                  </>
+                )}
+              </button>
+
+              <a
+                href={buildWhatsAppUrl(solution.shareReportText)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition-colors whitespace-nowrap shrink-0"
+              >
+                <Send className="w-4 h-4" />
+                <span>WhatsApp पर भेजें</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

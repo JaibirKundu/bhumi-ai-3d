@@ -1,0 +1,11 @@
+{
+  "name": "Bhumi-AI 3D Master OS",
+  "description": "3D Indian land measurement, Patwari & HSVP converter, multi-corner Khet Bantwara, plot cutting, 3D house cost estimator, and satellite map surveyor.",
+  "requestFramePermissions": [
+    "microphone",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
