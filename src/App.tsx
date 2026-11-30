@@ -3,6 +3,7 @@ import {
   BookmarkPlus,
   Check,
   Copy,
+  Globe2,
   Loader2,
   Mic,
   MicOff,
@@ -47,6 +48,19 @@ import {
   speakHindi,
   stopSpeaking,
 } from './utils/smartBrain';
+import {
+  INDIA_STATE_LIST,
+  INDIA_STATE_STANDARDS,
+  type IndiaStateId,
+  formatAreaForState,
+} from './utils/indiaStandards';
+import {
+  loadSafeRecords,
+  safeNum,
+  sanitizeKhetState,
+  sanitizeMakanState,
+  sanitizePlotState,
+} from './utils/autoGuard';
 import { Stage3D } from './components/Stage3D';
 import { SatelliteMap } from './components/SatelliteMap';
 import { KhetPanel } from './components/KhetPanel';
@@ -55,6 +69,7 @@ import { MakanPanel } from './components/MakanPanel';
 import { SatDocsPanel } from './components/SatDocsPanel';
 import { UnitConverterPanel } from './components/UnitConverterPanel';
 import { GeminiAnswerCard, type GeminiAnswerState } from './components/GeminiAnswerCard';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 const STORAGE_KEY = 'bhumi_ai_saved_records_v1';
 
@@ -82,14 +97,15 @@ const FOLDERS: Array<{ id: FolderId; label: string; shortLabel: string }> = [
 ];
 
 const QUICK_QUERIES = [
+  'Rajasthan me 1 bigha kitne gaj ka hota hai',
+  'Odisha me 1 acre me kitne decimal hote hain',
   '50 foot ki lambhai hai to 1 kanal me chodai kitni hogi',
   '1 किल्ले में 200 गज के कितने प्लॉट कटेंगे',
   '70 गज x 30 गज',
-  'हरियाणा में महिला के नाम रजिस्ट्री स्टाम्प ड्यूटी कितनी है',
-  '30x50 2 मंजिल मकान खर्चा',
 ];
 
 export default function App() {
+  const [stateId, setStateId] = useState<IndiaStateId>('haryana_punjab');
   const [marlaStd, setMarlaStd] = useState<MarlaStandard>(272.25);
   const [activeFolder, setActiveFolder] = useState<FolderId>('folderKhet');
   const [smartQuery, setSmartQuery] = useState('');
@@ -170,15 +186,35 @@ export default function App() {
   const [converterAreaSqFt, setConverterAreaSqFt] = useState<number>(272.25);
   const [converterLengthFt, setConverterLengthFt] = useState<number>(5.5);
 
-  // Persistent local saved Patwari history
-  const [savedRecords, setSavedRecords] = useState<SavedRecord[]>(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as SavedRecord[]) : [];
-    } catch {
-      return [];
+  // Persistent local saved Patwari history (Auto-Guard safe loader)
+  const [savedRecords, setSavedRecords] = useState<SavedRecord[]>(() =>
+    loadSafeRecords(STORAGE_KEY),
+  );
+
+  // Synchronized State Preset <-> Village/HSVP Marla toggle
+  const handleSelectState = (nextStateId: IndiaStateId) => {
+    const std = INDIA_STATE_STANDARDS[nextStateId] ?? INDIA_STATE_STANDARDS.haryana_punjab;
+    setStateId(std.id);
+    setMarlaStd(std.marlaStd);
+  };
+
+  const handleSelectMarlaStd = (nextStd: MarlaStandard) => {
+    setMarlaStd(nextStd);
+    if (nextStd === 225) {
+      setStateId('haryana_hsvp');
+    } else if (stateId === 'haryana_hsvp') {
+      setStateId('haryana_punjab');
     }
-  });
+  };
+
+  // Self-Healing Sanitized Setters (auto-correct negative / zero / NaN / Infinity)
+  const handleKhetChange = (next: KhetState) => setKhet(sanitizeKhetState(next));
+  const handlePlotChange = (next: PlotState) => setPlot(sanitizePlotState(next));
+  const handleMakanChange = (next: MakanState) => setMakan(sanitizeMakanState(next));
+  const handleConverterAreaChange = (sqFt: number) =>
+    setConverterAreaSqFt(safeNum(sqFt, 0, 0, 1_000_000_000));
+  const handleConverterLengthChange = (ft: number) =>
+    setConverterLengthFt(safeNum(ft, 0, 0, 10_000_000));
 
   useEffect(() => {
     try {
@@ -235,7 +271,18 @@ export default function App() {
 
   // Master Solution Banner & Report Summary
   const solution: SolutionSummary = useMemo(() => {
-    const stdName = marlaStd === 272.25 ? 'गांव / पटवारी (272.25 ft²)' : 'शहरी / HSVP (225 ft²)';
+    const activeStateStd = INDIA_STATE_STANDARDS[stateId] ?? INDIA_STATE_STANDARDS.haryana_punjab;
+    const isRegionalState =
+      stateId === 'rajasthan_up_mp' ||
+      stateId === 'bihar_jharkhand_wb' ||
+      stateId === 'odisha_mh_south';
+    const stdName = isRegionalState
+      ? activeStateStd.shortLabelHi
+      : marlaStd === 272.25
+        ? 'गांव / पटवारी (272.25 ft²)'
+        : 'शहरी / HSVP (225 ft²)';
+    const regionalTag = (sqFt: number) =>
+      isRegionalState ? ` · ${activeStateStd.shortLabelHi}: ${formatAreaForState(sqFt, stateId)}` : '';
 
     if (activeFolder === 'folderKhet') {
       if (khet.action === 'multi_corner') {
@@ -312,9 +359,10 @@ export default function App() {
       const sqFt = khet.lengthFt * khet.widthFt;
       const area = computeAreaBreakdown(sqFt, marlaStd);
       const patwari = formatPatwariString(area);
-      const headline = `कुल खेत रकबा: ${patwari}`;
-      const subline = `${khet.lengthFt} × ${khet.widthFt} फुट = ${area.sqGaj.toLocaleString('en-IN', { maximumFractionDigits: 1 })} वर्ग गज़ · ${area.acres.toFixed(3)} एकड़ · ${area.puccaBigha.toFixed(2)} पक्का बीघा`;
-      const speechText = `इस खेत का कुल क्षेत्रफल ${patwari}, यानी ${area.sqGaj.toFixed(0)} वर्ग गज और ${area.acres.toFixed(2)} एकड़ है।`;
+      const localHeadlineArea = isRegionalState ? formatAreaForState(sqFt, stateId) : patwari;
+      const headline = `कुल खेत रकबा: ${localHeadlineArea}`;
+      const subline = `${khet.lengthFt} × ${khet.widthFt} फुट = ${area.sqGaj.toLocaleString('en-IN', { maximumFractionDigits: 1 })} वर्ग गज़ · ${area.acres.toFixed(3)} एकड़ · ${isRegionalState ? patwari : `${area.puccaBigha.toFixed(2)} पक्का बीघा`}`;
+      const speechText = `इस खेत का कुल क्षेत्रफल ${localHeadlineArea}, यानी ${area.sqGaj.toFixed(0)} वर्ग गज और ${area.acres.toFixed(2)} एकड़ है।`;
 
       return {
         headline,
@@ -326,7 +374,7 @@ export default function App() {
           { label: 'वर्ग गज़', value: `${area.sqGaj.toFixed(1)} गज़`, accent: 'sky' },
           { label: 'वर्ग फुट', value: `${Math.round(area.sqFt).toLocaleString('en-IN')} ft²`, accent: 'amber' },
         ],
-        shareReportText: `🧠 Bhumi-AI 3D खेत नाप रिपोर्ट (${stdName})\nसाइज: ${khet.lengthFt} × ${khet.widthFt} फुट\nपटवारी रकबा: ${patwari}\nएकड़: ${area.acres.toFixed(4)} | वर्ग गज़: ${area.sqGaj.toFixed(1)} | वर्ग फुट: ${Math.round(area.sqFt)}`,
+        shareReportText: `🧠 Bhumi-AI 3D खेत नाप रिपोर्ट (${stdName})\nसाइज: ${khet.lengthFt} × ${khet.widthFt} फुट\nक्षेत्रीय रकबा: ${localHeadlineArea}${regionalTag(sqFt)}\nपटवारी रकबा: ${patwari}\nएकड़: ${area.acres.toFixed(4)} | वर्ग गज़: ${area.sqGaj.toFixed(1)} | वर्ग फुट: ${Math.round(area.sqFt)}`,
       };
     }
 
@@ -397,9 +445,9 @@ export default function App() {
       const gajLen = converterLengthFt / 3;
       const meterLen = converterLengthFt / 3.280839895;
 
-      const headline = `कन्वर्टर रकबा: ${area.marlasTotal.toFixed(2)} मरला (${area.sqGaj.toFixed(2)} वर्ग गज़)`;
+      const headline = `कन्वर्टर रकबा: ${isRegionalState ? formatAreaForState(area.sqFt, stateId) : `${area.marlasTotal.toFixed(2)} मरला`} (${area.sqGaj.toFixed(2)} वर्ग गज़)`;
       const subline = `पटवारी हिसाब: ${patwari} · ${Math.round(area.sqFt).toLocaleString('en-IN')} ft² | लंबाई: ${converterLengthFt.toFixed(2)} ft = ${karamLen.toFixed(2)} करम = ${meterLen.toFixed(2)} मी.`;
-      const speechText = `कन्वर्टर में वर्तमान क्षेत्रफल ${patwari}, यानी ${area.sqGaj.toFixed(1)} वर्ग गज और ${area.sqFt.toFixed(0)} वर्ग फुट है।`;
+      const speechText = `कन्वर्टर में वर्तमान क्षेत्रफल ${isRegionalState ? formatAreaForState(area.sqFt, stateId) : patwari}, यानी ${area.sqGaj.toFixed(1)} वर्ग गज और ${area.sqFt.toFixed(0)} वर्ग फुट है।`;
 
       return {
         headline,
@@ -411,7 +459,7 @@ export default function App() {
           { label: 'वर्ग गज़ · वर्ग फुट', value: `${area.sqGaj.toFixed(1)} · ${Math.round(area.sqFt)}`, accent: 'sky' },
           { label: 'लंबाई (करम · गज़)', value: `${karamLen.toFixed(2)} करम · ${gajLen.toFixed(2)} गज़`, accent: 'amber' },
         ],
-        shareReportText: `🧠 Bhumi-AI 3D यूनिट कन्वर्टर रिपोर्ट (${stdName})\n--- क्षेत्रफल (Area) ---\nवर्ग फुट: ${area.sqFt.toFixed(2)} ft²\nवर्ग गज़: ${area.sqGaj.toFixed(2)} गज़\nसरसाही: ${(area.sqFt / (marlaStd / 9)).toFixed(2)} | मरला: ${area.marlasTotal.toFixed(3)} | कनाल: ${area.kanalsTotal.toFixed(4)}\nएकड़/किल्ला: ${area.acres.toFixed(4)} | हेक्टेयर: ${area.hectare.toFixed(5)}\n--- लंबाई (Length) ---\nफुट: ${converterLengthFt.toFixed(2)} ft | गज़: ${gajLen.toFixed(2)} | करम (${karamDiv} ft): ${karamLen.toFixed(2)} | मीटर: ${meterLen.toFixed(3)} m`,
+        shareReportText: `🧠 Bhumi-AI 3D यूनिट कन्वर्टर रिपोर्ट (${stdName})\n--- क्षेत्रफल (Area) ---\nवर्ग फुट: ${area.sqFt.toFixed(2)} ft²\nवर्ग गज़: ${area.sqGaj.toFixed(2)} गज़\nसरसाही: ${(area.sqFt / (marlaStd / 9)).toFixed(2)} | मरला: ${area.marlasTotal.toFixed(3)} | कनाल: ${area.kanalsTotal.toFixed(4)}\nएकड़/किल्ला: ${area.acres.toFixed(4)} | हेक्टेयर: ${area.hectare.toFixed(5)}${regionalTag(area.sqFt)}\n--- लंबाई (Length) ---\nफुट: ${converterLengthFt.toFixed(2)} ft | गज़: ${gajLen.toFixed(2)} | करम (${karamDiv} ft): ${karamLen.toFixed(2)} | मीटर: ${meterLen.toFixed(3)} m`,
       };
     }
 
@@ -421,7 +469,7 @@ export default function App() {
     const patwari = formatPatwariString(area);
     const headline =
       satMap.points.length >= 3
-        ? `सैटेलाइट नाप: ${patwari}`
+        ? `सैटेलाइट नाप: ${isRegionalState ? formatAreaForState(area.sqFt, stateId) : patwari}`
         : 'मैप पर कम से कम 3 कोने चुनें';
     const subline =
       satMap.points.length >= 3
@@ -442,9 +490,9 @@ export default function App() {
         { label: 'वर्ग गज़', value: `${area.sqGaj.toFixed(1)} गज़`, accent: 'sky' },
         { label: 'परिमाप', value: `${geo.perimeterFt.toFixed(1)} ft`, accent: 'amber' },
       ],
-      shareReportText: `🧠 Bhumi-AI 3D सैटेलाइट मैप नाप रिपोर्ट (${stdName})\nचिन्हित कोने: ${satMap.points.length}\nपटवारी रकबा: ${patwari}\nएकड़: ${area.acres.toFixed(4)} | वर्ग गज़: ${area.sqGaj.toFixed(1)} | वर्ग फुट: ${Math.round(area.sqFt)}\nबाउंड्री परिमाप: ${geo.perimeterFt.toFixed(1)} फुट`,
+      shareReportText: `🧠 Bhumi-AI 3D सैटेलाइट मैप नाप रिपोर्ट (${stdName})\nचिन्हित कोने: ${satMap.points.length}\nपटवारी रकबा: ${patwari}${regionalTag(area.sqFt)}\nएकड़: ${area.acres.toFixed(4)} | वर्ग गज़: ${area.sqGaj.toFixed(1)} | वर्ग फुट: ${Math.round(area.sqFt)}\nबाउंड्री परिमाप: ${geo.perimeterFt.toFixed(1)} फुट`,
     };
-  }, [activeFolder, converterAreaSqFt, converterLengthFt, khet, khetCutting, makan, marlaStd, mcResult, plot, plotComputedFt, satMap.points]);
+  }, [activeFolder, converterAreaSqFt, converterLengthFt, khet, khetCutting, makan, marlaStd, mcResult, plot, plotComputedFt, satMap.points, stateId]);
 
   // Build 3D Stage configuration object
   const stage3DConfig: Stage3DConfig = useMemo(() => {
@@ -500,9 +548,9 @@ export default function App() {
   }, [activeFolder, khet, khetCutting, makan, mcResult, plot, plotComputedFt]);
 
   // Smart AI Command execution:
-  // 1) ALL math, reverse-dimension, plot cutting, bantwara, house & unit queries execute in 0ms locally (ZERO API call, ZERO spinner)
-  // 2) ONLY general-knowledge queries with NO numbers/dimensions call Gemini API + Google Search
-  const handleRunQuery = async (overrideQuery?: string) => {
+  // 1) ALL math, reverse-dimension, plot cutting, bantwara, house, unit & All-India State Q&A queries execute in 0ms locally (ZERO API call, ZERO spinner)
+  // 2) ONLY general-knowledge queries with NO numbers/dimensions call Gemini API + Google Search (with offline Auto-Guard)
+  const handleRunQuery = async (overrideQuery?: string, fromVoice = false) => {
     const text = (overrideQuery ?? smartQuery).trim();
     if (!text) return;
     if (overrideQuery !== undefined) setSmartQuery(overrideQuery);
@@ -511,18 +559,19 @@ export default function App() {
     geminiAbortRef.current?.abort();
     setQueryNotice(null);
 
-    // 1. 0ms Local JavaScript Smart Parser
-    const patch = parseSmartQuery(text, marlaStd);
+    // 1. 0ms Local JavaScript Smart Parser + Offline All-India State Standards Q&A
+    const patch = parseSmartQuery(text, marlaStd, stateId);
     if (patch) {
+      if (patch.stateId) handleSelectState(patch.stateId);
       if (patch.folder) setActiveFolder(patch.folder);
-      if (patch.khetPatch) setKhet((prev) => ({ ...prev, ...patch.khetPatch }));
-      if (patch.plotPatch) setPlot((prev) => ({ ...prev, ...patch.plotPatch }));
-      if (patch.makanPatch) setMakan((prev) => ({ ...prev, ...patch.makanPatch }));
+      if (patch.khetPatch) setKhet((prev) => sanitizeKhetState({ ...prev, ...patch.khetPatch }));
+      if (patch.plotPatch) setPlot((prev) => sanitizePlotState({ ...prev, ...patch.plotPatch }));
+      if (patch.makanPatch) setMakan((prev) => sanitizeMakanState({ ...prev, ...patch.makanPatch }));
       if (typeof patch.converterAreaSqFt === 'number') {
-        setConverterAreaSqFt(patch.converterAreaSqFt);
+        handleConverterAreaChange(patch.converterAreaSqFt);
       }
       if (typeof patch.converterLengthFt === 'number') {
-        setConverterLengthFt(patch.converterLengthFt);
+        handleConverterLengthChange(patch.converterLengthFt);
       }
 
       const formattedAnswer = [
@@ -539,6 +588,11 @@ export default function App() {
         searchQueries: [],
         localActionNote: patch.customMessage,
       });
+
+      // Automatically speak Hindi answer when user used Voice ("बोलें")
+      if (fromVoice) {
+        speakHindi(patch.speechText || patch.instantHeadline);
+      }
       return;
     }
 
@@ -550,15 +604,32 @@ export default function App() {
         query: text,
         answer: [
           'इस संख्या/नाप को सीधे इन आसान तरीकों से पूछें:',
+          '- राज्य मानक के लिए: "Rajasthan me 1 bigha kitne gaj ka hota hai" या "Odisha me 1 acre me kitne decimal"',
           '- उल्टी नाप के लिए: "50 foot ki lambhai hai to 1 kanal me chodai kitni hogi"',
           '- प्लॉट कटिंग के लिए: "1 kille me 200 gaj ke kitne plot katenge"',
           '- सीधे क्षेत्रफल के लिए: "70 gaj x 30 gaj" या "40 karam x 36 karam"',
-          '- यूनिट बदलने के लिए: "4 kanal 10 marle kitne gaj" या "1 karam me kitne foot"',
         ].join('\n'),
         sources: [],
         searchQueries: [],
         localActionNote: null,
       });
+      return;
+    }
+
+    // Self-Healing Offline Guard before calling remote Gemini API
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const offlineMsg =
+        'आप अभी ऑफ़लाइन हैं — लेकिन सभी 0ms भूमि गणनाएं, 3D नक्शे और अखिल भारतीय राज्य मानक (राजस्थान, बिहार, ओडिशा, हरियाणा, यूपी) बिना इंटरनेट के भी 100% काम करते हैं।';
+      setGeminiState({
+        status: 'success',
+        mode: 'instant',
+        query: text,
+        answer: offlineMsg,
+        sources: [],
+        searchQueries: [],
+        localActionNote: 'ऑफ़लाइन ऑटो-गार्ड सक्रिय',
+      });
+      if (fromVoice) speakHindi(offlineMsg);
       return;
     }
 
@@ -626,6 +697,10 @@ export default function App() {
         searchQueries: Array.isArray(data.searchQueries) ? data.searchQueries : [],
         localActionNote: null,
       });
+
+      if (fromVoice) {
+        speakHindi(data.answer.replace(/[*#•\-]/g, ' ').slice(0, 260));
+      }
     } catch (err: unknown) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       setGeminiState({
@@ -635,7 +710,7 @@ export default function App() {
         answer: '',
         sources: [],
         searchQueries: [],
-        errorMessage: 'नेटवर्क या सर्वर से संपर्क नहीं हो सका। कृपया दोबारा प्रयास करें।',
+        errorMessage: 'नेटवर्क या सर्वर से संपर्क नहीं हो सका। सभी 0ms लोकल गणनाएं अभी भी सक्रिय हैं।',
         localActionNote: null,
       });
     }
@@ -644,7 +719,11 @@ export default function App() {
   // Voice Recognition (Hindi hi-IN)
   const handleToggleVoice = () => {
     if (listening) {
-      recognitionRef.current?.stop();
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore stop errors
+      }
       setListening(false);
       return;
     }
@@ -659,28 +738,33 @@ export default function App() {
       return;
     }
 
-    const rec = new SpeechRec();
-    rec.lang = 'hi-IN';
-    rec.interimResults = false;
-    rec.maxAlternatives = 1;
-    rec.onresult = (ev) => {
-      const spoken = ev.results?.[0]?.[0]?.transcript || '';
-      if (spoken) {
-        setSmartQuery(spoken);
-        handleRunQuery(spoken);
-      }
-      setListening(false);
-    };
-    rec.onerror = () => {
-      setListening(false);
-      setQueryNotice('माइक्रोफ़ोन अनुमति नहीं मिली या आवाज़ स्पष्ट नहीं थी।');
-    };
-    rec.onend = () => setListening(false);
+    try {
+      const rec = new SpeechRec();
+      rec.lang = 'hi-IN';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      rec.onresult = (ev) => {
+        const spoken = ev.results?.[0]?.[0]?.transcript || '';
+        if (spoken) {
+          setSmartQuery(spoken);
+          handleRunQuery(spoken, true);
+        }
+        setListening(false);
+      };
+      rec.onerror = () => {
+        setListening(false);
+        setQueryNotice('माइक्रोफ़ोन अनुमति नहीं मिली या आवाज़ स्पष्ट नहीं थी।');
+      };
+      rec.onend = () => setListening(false);
 
-    recognitionRef.current = rec;
-    setListening(true);
-    setQueryNotice('सुन रहे हैं… बोलिए जैसे "1 किल्ले में 200 गज के कितने प्लॉट कटेंगे"');
-    rec.start();
+      recognitionRef.current = rec;
+      setListening(true);
+      setQueryNotice('सुन रहे हैं… बोलिए जैसे "Rajasthan me 1 bigha kitne gaj ka hota hai"');
+      rec.start();
+    } catch {
+      setListening(false);
+      setQueryNotice('वॉइस सेवा शुरू नहीं हो सकी — कृपया ऊपर बॉक्स में लिखकर पूछें।');
+    }
   };
 
   // Hindi TTS Audio Answer
@@ -813,10 +897,10 @@ export default function App() {
 
       {/* MAIN WORKSPACE CONTAINER */}
       <main id="top" className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 py-4 space-y-4">
-        {/* WORKSPACE TOOLBAR: Smart AI Command Bar + Patwari/HSVP Standard Switch */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+        {/* WORKSPACE TOOLBAR: Smart AI Command Bar + All-India State Selector + Patwari/HSVP Toggle */}
+        <section className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-center">
           {/* Smart Hindi Command Bar */}
-          <div className="lg:col-span-8 flex items-center gap-2 bg-[#0f1724] border border-emerald-500/45 rounded-xl p-1.5">
+          <div className="xl:col-span-6 flex items-center gap-2 bg-[#0f1724] border border-emerald-500/45 rounded-xl p-1.5">
             <input
               type="text"
               value={smartQuery}
@@ -824,7 +908,7 @@ export default function App() {
               onKeyDown={(e) => {
                 if (e.key === 'Enter') handleRunQuery();
               }}
-              placeholder="पूछें: '1 किल्ले में 200 गज के कितने प्लॉट कटेंगे' या '70 गज x 30 गज'"
+              placeholder="पूछें: 'Rajasthan me 1 bigha kitne gaj' या '1 किल्ले में 200 गज प्लॉट'"
               className="flex-1 min-w-0 bg-transparent px-2.5 py-1.5 text-sm font-medium text-slate-100 placeholder:text-slate-500 focus:outline-none"
             />
             <button
@@ -855,30 +939,54 @@ export default function App() {
             </button>
           </div>
 
-          {/* Rural/Patwari vs Urban/HSVP Standard Segmented Control */}
-          <div className="lg:col-span-4 flex items-center gap-1 p-1 bg-[#0f1724] border border-slate-800 rounded-xl">
-            <button
-              type="button"
-              onClick={() => setMarlaStd(272.25)}
-              className={`flex-1 py-2 px-2.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                marlaStd === 272.25
-                  ? 'bg-slate-100 text-slate-950'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              गांव / पटवारी (272.25 ft²)
-            </button>
-            <button
-              type="button"
-              onClick={() => setMarlaStd(225)}
-              className={`flex-1 py-2 px-2.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                marlaStd === 225
-                  ? 'bg-slate-100 text-slate-950'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              शहरी / HSVP (225 ft²)
-            </button>
+          {/* All-India State Standards Dropdown + Rural/Patwari vs Urban/HSVP Toggle */}
+          <div className="xl:col-span-6 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            {/* State Selector Dropdown */}
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#0f1724] border border-slate-800 rounded-xl sm:w-[250px] shrink-0">
+              <Globe2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <select
+                aria-label="राज्य भूमि मानक चुनें"
+                value={stateId}
+                onChange={(e) => handleSelectState(e.target.value as IndiaStateId)}
+                className="w-full min-w-0 bg-transparent text-xs font-bold text-slate-100 focus:outline-none cursor-pointer truncate"
+              >
+                {INDIA_STATE_LIST.map((st) => (
+                  <option
+                    key={st.id}
+                    value={st.id}
+                    className="bg-[#0f1724] text-slate-100"
+                  >
+                    {st.labelHi}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Rural/Patwari vs Urban/HSVP Standard Segmented Control */}
+            <div className="flex-1 flex items-center gap-1 p-1 bg-[#0f1724] border border-slate-800 rounded-xl">
+              <button
+                type="button"
+                onClick={() => handleSelectMarlaStd(272.25)}
+                className={`flex-1 py-2 px-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  marlaStd === 272.25
+                    ? 'bg-slate-100 text-slate-950'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                गांव / पटवारी (272.25 ft²)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectMarlaStd(225)}
+                className={`flex-1 py-2 px-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  marlaStd === 225
+                    ? 'bg-slate-100 text-slate-950'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                शहरी / HSVP (225 ft²)
+              </button>
+            </div>
           </div>
         </section>
 
@@ -995,10 +1103,11 @@ export default function App() {
 
             <UnitConverterPanel
               marlaStd={marlaStd}
+              stateId={stateId}
               areaSqFt={converterAreaSqFt}
               lengthFt={converterLengthFt}
-              onAreaChange={setConverterAreaSqFt}
-              onLengthChange={setConverterLengthFt}
+              onAreaChange={handleConverterAreaChange}
+              onLengthChange={handleConverterLengthChange}
             />
           </section>
         ) : (
@@ -1007,21 +1116,33 @@ export default function App() {
           {/* LEFT ANCHOR: Live 3D Stage OR Satellite Map + Instant Solution Banner */}
           <div className="lg:col-span-7 space-y-4">
             {activeFolder === 'folderSatDocs' ? (
-              <SatelliteMap
-                state={satMap}
-                onAddPoint={(pt) =>
-                  setSatMap((prev) => ({ ...prev, points: [...prev.points, pt] }))
-                }
-                onMovePoint={(index, pt) =>
-                  setSatMap((prev) => {
-                    const next = [...prev.points];
-                    next[index] = pt;
-                    return { ...prev, points: next };
-                  })
-                }
-              />
+              <ErrorBoundary compact scopeLabel="सैटेलाइट मैप">
+                <SatelliteMap
+                  state={satMap}
+                  onAddPoint={(pt) =>
+                    setSatMap((prev) => ({ ...prev, points: [...prev.points, pt] }))
+                  }
+                  onMovePoint={(index, pt) =>
+                    setSatMap((prev) => {
+                      const next = [...prev.points];
+                      next[index] = pt;
+                      return { ...prev, points: next };
+                    })
+                  }
+                />
+              </ErrorBoundary>
             ) : (
-              <Stage3D config={stage3DConfig} />
+              <ErrorBoundary
+                compact
+                scopeLabel="3D नक्शा व्यू"
+                onReset={() => {
+                  setKhet((prev) => sanitizeKhetState(prev));
+                  setPlot((prev) => sanitizePlotState(prev));
+                  setMakan((prev) => sanitizeMakanState(prev));
+                }}
+              >
+                <Stage3D config={stage3DConfig} />
+              </ErrorBoundary>
             )}
 
             {/* INSTANT SOLUTION BANNER */}
@@ -1088,13 +1209,13 @@ export default function App() {
           {/* RIGHT WORKSPACE: Strictly 1 Active Folder Panel */}
           <div className="lg:col-span-5">
             {activeFolder === 'folderKhet' && (
-              <KhetPanel khet={khet} marlaStd={marlaStd} onChange={setKhet} />
+              <KhetPanel khet={khet} marlaStd={marlaStd} onChange={handleKhetChange} />
             )}
             {activeFolder === 'folderPlot' && (
-              <PlotPanel plot={plot} marlaStd={marlaStd} onChange={setPlot} />
+              <PlotPanel plot={plot} marlaStd={marlaStd} onChange={handlePlotChange} />
             )}
             {activeFolder === 'folderMakan' && (
-              <MakanPanel makan={makan} onChange={setMakan} />
+              <MakanPanel makan={makan} onChange={handleMakanChange} />
             )}
             {activeFolder === 'folderSatDocs' && (
               <SatDocsPanel

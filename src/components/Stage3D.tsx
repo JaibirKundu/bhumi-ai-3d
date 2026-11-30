@@ -1022,6 +1022,7 @@ function buildSceneContent(root: THREE.Group, config: Stage3DConfig, textures: T
 export function Stage3D({ config }: Stage3DProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
+  const [webglFallback, setWebglFallback] = useState(false);
   const [activeCam, setActiveCam] = useState<CameraPreset>('3d');
 
   // Mutable scene handles preserved across React re-renders
@@ -1040,7 +1041,18 @@ export function Stage3D({ config }: Stage3DProps) {
     const container = mountRef.current;
     if (!container) return;
 
+    let renderer: THREE.WebGLRenderer;
     const isSoftwareGl = detectSoftwareGl();
+
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: 'high-performance',
+      });
+    } catch {
+      setWebglFallback(true);
+      return;
+    }
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x09131d);
@@ -1052,10 +1064,6 @@ export function Stage3D({ config }: Stage3DProps) {
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.2, 420);
     camera.position.set(22, 19, 25);
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
@@ -1201,7 +1209,11 @@ export function Stage3D({ config }: Stage3DProps) {
           }
         }
 
-        renderer.render(scene, camera);
+        try {
+          renderer.render(scene, camera);
+        } catch {
+          setContextLost(true);
+        }
 
         const done = () => {
           renderBusy = false;
@@ -1270,12 +1282,16 @@ export function Stage3D({ config }: Stage3DProps) {
       transitionCamera,
     };
 
-    // Initial scene population
-    buildSceneContent(contentRoot, config, textures);
-    if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
+    // Initial scene population (wrapped in Auto-Guard)
+    try {
+      buildSceneContent(contentRoot, config, textures);
+      if (!isSoftwareGl) {
+        renderer.compile(scene, camera);
+      }
+      requestRender();
+    } catch {
+      disposeGroup(contentRoot);
     }
-    requestRender();
 
     return () => {
       disposed = true;
@@ -1298,12 +1314,17 @@ export function Stage3D({ config }: Stage3DProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Rebuild 3D geometry cleanly whenever state changes (without recreating WebGL context)
+  // Rebuild 3D geometry cleanly whenever state changes (with Auto-Guard)
   useEffect(() => {
     const eng = engineRef.current;
     if (!eng) return;
-    buildSceneContent(eng.contentRoot, config, eng.textures);
-    eng.requestRender();
+    try {
+      buildSceneContent(eng.contentRoot, config, eng.textures);
+      eng.requestRender();
+    } catch {
+      disposeGroup(eng.contentRoot);
+      eng.requestRender();
+    }
   }, [config]);
 
   const handleCamPreset = (preset: CameraPreset) => {
@@ -1316,10 +1337,14 @@ export function Stage3D({ config }: Stage3DProps) {
       {/* Isolated WebGL mount container */}
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
-      {contextLost && (
+      {(contextLost || webglFallback) && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#09131d] text-slate-300 p-6 text-center z-20">
           <Box className="w-8 h-8 text-emerald-400 mb-2" />
-          <p className="text-sm font-semibold">3D व्यूपोर्ट रीस्टोर हो रहा है…</p>
+          <p className="text-sm font-semibold">
+            {webglFallback
+              ? '3D ग्राफिक्स इस डिवाइस पर सीमित है — सभी गणनाएं 100% सटीक चल रही हैं।'
+              : '3D व्यूपोर्ट सुरक्षित रूप से रीस्टोर हो रहा है…'}
+          </p>
         </div>
       )}
 

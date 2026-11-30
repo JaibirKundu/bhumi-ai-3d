@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeftRight, RotateCcw, Ruler, Square } from 'lucide-react';
+import { ArrowLeftRight, MapPin, RotateCcw, Ruler, Square } from 'lucide-react';
 import type { MarlaStandard } from '../types/bhumi';
+import { INDIA_STATE_STANDARDS, type IndiaStateId } from '../utils/indiaStandards';
 
 interface UnitConverterPanelProps {
   marlaStd: MarlaStandard;
+  stateId: IndiaStateId;
   areaSqFt: number;
   lengthFt: number;
   onAreaChange: (sqFt: number) => void;
@@ -35,17 +37,20 @@ function formatCleanNumber(val: number): string {
 
 export function UnitConverterPanel({
   marlaStd,
+  stateId,
   areaSqFt,
   lengthFt,
   onAreaChange,
   onLengthChange,
 }: UnitConverterPanelProps) {
   // Active input tracking so decimal typing (e.g. "1.", "0.0") is never overwritten mid-keystroke
-  const [activeAreaKey, setActiveAreaKey] = useState<AreaUnitKey | null>(null);
+  const [activeAreaKey, setActiveAreaKey] = useState<string | null>(null);
   const [rawAreaInput, setRawAreaInput] = useState<string>('');
 
   const [activeLengthKey, setActiveLengthKey] = useState<LengthUnitKey | null>(null);
   const [rawLengthInput, setRawLengthInput] = useState<string>('');
+
+  const activeState = INDIA_STATE_STANDARDS[stateId] ?? INDIA_STATE_STANDARDS.haryana_punjab;
 
   // Dynamic conversion factors respecting Village (272.25) vs Urban/HSVP (225)
   const sarsahiSqFt = marlaStd / 9; // 30.25 ft² (Village) or 25 ft² (Urban/HSVP)
@@ -179,17 +184,17 @@ export function UnitConverterPanel({
     },
   ];
 
-  // Clear raw override when standard switches so recalculated values display immediately
+  // Clear raw override when standard or state switches so recalculated values display immediately
   useEffect(() => {
     setActiveAreaKey(null);
     setActiveLengthKey(null);
-  }, [marlaStd]);
+  }, [marlaStd, stateId]);
 
-  const handleAreaInput = (key: AreaUnitKey, raw: string, sqFtPerUnit: number) => {
+  const handleAreaInput = (key: string, raw: string, sqFtPerUnit: number) => {
     setActiveAreaKey(key);
     setRawAreaInput(raw);
     const parsed = parseFloat(raw);
-    if (raw.trim() === '' || Number.isNaN(parsed)) {
+    if (raw.trim() === '' || Number.isNaN(parsed) || !Number.isFinite(parsed)) {
       onAreaChange(0);
       return;
     }
@@ -331,6 +336,67 @@ export function UnitConverterPanel({
               </div>
             );
           })}
+        </div>
+
+        {/* ALL-INDIA ACTIVE STATE REGIONAL UNITS (Live Bi-Directional Sync) */}
+        <div className="mt-4 pt-4 border-t border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-amber-400">
+              <MapPin className="w-3.5 h-3.5 shrink-0" />
+              <span>सक्रिय राज्य मानक इकाइयाँ: {activeState.shortLabelHi}</span>
+            </div>
+            <span className="text-[11px] text-slate-400 font-mono">
+              {activeState.primarySummaryHi}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {activeState.units.map((u) => {
+              const unitKey = `state-${activeState.id}-${u.id}`;
+              const isEditing = activeAreaKey === unitKey;
+              const computedVal = areaSqFt / u.sqFt;
+              const displayValue = isEditing ? rawAreaInput : formatCleanNumber(computedVal);
+              return (
+                <div
+                  key={unitKey}
+                  className={`rounded-lg p-2.5 border transition-colors ${
+                    isEditing
+                      ? 'bg-[#070c14] border-amber-400'
+                      : 'bg-[#070c14]/75 border-slate-800 hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex items-baseline justify-between gap-1.5 mb-1">
+                    <label
+                      htmlFor={unitKey}
+                      className="text-xs font-bold text-amber-300 truncate"
+                    >
+                      {u.nameHi}
+                    </label>
+                    <span className="text-[10px] font-medium text-slate-400 whitespace-nowrap shrink-0">
+                      {u.nameEn}
+                    </span>
+                  </div>
+                  <input
+                    id={unitKey}
+                    type="number"
+                    inputMode="decimal"
+                    step="any"
+                    min={0}
+                    value={displayValue}
+                    onFocus={() => {
+                      setActiveAreaKey(unitKey);
+                      setRawAreaInput(displayValue);
+                    }}
+                    onBlur={() => setActiveAreaKey(null)}
+                    onChange={(e) => handleAreaInput(unitKey, e.target.value, u.sqFt)}
+                    className="w-full px-2.5 py-1.5 rounded-md bg-[#0f1724] border border-slate-700/90 text-sm font-mono tabular-nums font-bold text-amber-300 focus:border-amber-400 focus:outline-none"
+                  />
+                  <div className="text-[10px] text-slate-500 font-mono mt-1 truncate">
+                    {u.noteHi}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
 
