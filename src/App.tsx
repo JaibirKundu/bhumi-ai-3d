@@ -15,6 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type {
+  BatwaraHandoffPayload,
   FolderId,
   KhetState,
   LatLngPoint,
@@ -1060,6 +1061,50 @@ export default function App() {
     setCompassRotationDeg((prev) => (prev + 90) % 360);
   };
 
+  const handleSendTo3DBatwara = (payload: BatwaraHandoffPayload) => {
+    const areaSqFt = Math.max(1, payload.areaSqFt);
+    let lengthFt = payload.lengthFt ?? 0;
+    let widthFt = payload.widthFt ?? 0;
+    if (!(lengthFt > 0 && widthFt > 0)) {
+      const side = Math.sqrt(areaSqFt);
+      lengthFt = side;
+      widthFt = side;
+    } else if (Math.abs(lengthFt * widthFt - areaSqFt) / areaSqFt > 0.08) {
+      // Keep the measured area exact when only a bounding box was available.
+      widthFt = areaSqFt / Math.max(1, lengthFt);
+    }
+
+    const shares = payload.shares.length > 0
+      ? payload.shares
+      : [{ name: 'हिस्सेदार 1', numerator: 1, denominator: 1, percent: 100 }];
+    const shareCount = Math.max(1, Math.min(50, shares.length));
+    const picked = shares.slice(0, shareCount);
+    const ratios = picked.map((s) => Math.max(0.0001, Number.isFinite(s.percent) && s.percent > 0 ? s.percent : 1));
+    const names = picked.map((s, i) => s.name?.trim() || `हिस्सेदार ${i + 1}`);
+
+    setKhet((prev) => ({
+      ...prev,
+      lengthFt: Number(lengthFt.toFixed(2)),
+      widthFt: Number(widthFt.toFixed(2)),
+      action: 'bantwara',
+      dimUnit: 'ft',
+      shares: shareCount,
+      batwaraSplitMode: shareCount > 1 ? 'custom_ratio' : 'equal',
+      customRatios: shareCount > 1 ? ratios : undefined,
+      brotherNames: names,
+      killaKhasraNo: payload.killaKhasraNo ?? prev.killaKhasraNo,
+    }));
+    try {
+      localStorage.setItem('bhumi_3d_batwara_handoff_v1', JSON.stringify(payload));
+    } catch {
+      // storage may be unavailable in private mode
+    }
+    setActiveFolder('folderKhet');
+    setQueryNotice(
+      `📤 ${payload.source} का प्लॉट 3D बंटवारे में भेज दिया — ${formatPatwariString(computeAreaBreakdown(areaSqFt, marlaStd))} · ${shareCount} हिस्सेदार`,
+    );
+  };
+
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#070c14] text-slate-100 flex flex-col">
       {/* TOP BAR WITH 100% OFFLINE READY BADGE */}
@@ -1370,6 +1415,9 @@ export default function App() {
               <ErrorBoundary compact scopeLabel="सैटेलाइट मैप">
                 <SatelliteMap
                   state={satMap}
+                  marlaStd={marlaStd}
+                  onSendTo3DBatwara={handleSendTo3DBatwara}
+                  onClearPoints={() => setSatMap((prev) => ({ ...prev, points: [] }))}
                   onAddPoint={(pt) =>
                     setSatMap((prev) => ({ ...prev, points: [...prev.points, pt] }))
                   }
@@ -1495,6 +1543,7 @@ export default function App() {
                 onClearPoints={() => setSatMap((prev) => ({ ...prev, points: [] }))}
                 onToggleLayer={(mapLayer) => setSatMap((prev) => ({ ...prev, mapLayer }))}
                 onSaveCurrent={handleSaveCurrent}
+                onSendTo3DBatwara={handleSendTo3DBatwara}
                 onSaveCustomRecord={(rec) => {
                   const newRec: SavedRecord = {
                     ...rec,

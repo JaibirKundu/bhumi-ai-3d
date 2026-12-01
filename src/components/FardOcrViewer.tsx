@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookmarkPlus,
+  Boxes,
   Camera,
   Check,
   Copy,
@@ -16,7 +17,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { MarlaStandard, SavedRecord } from '../types/bhumi';
+import type { BatwaraHandoffPayload, MarlaStandard, SavedRecord } from '../types/bhumi';
 import { formatPatwariString } from '../utils/landMath';
 import { formatCleanNum } from '../utils/patwariMathEngine';
 import {
@@ -29,6 +30,7 @@ import { NumericInput } from './NumericInput';
 interface FardOcrViewerProps {
   marlaStd: MarlaStandard;
   onSaveRecord?: (rec: Omit<SavedRecord, 'id' | 'timestamp'>) => void;
+  onSendAllToBatwara?: (payload: BatwaraHandoffPayload) => void;
 }
 
 const ZOOM_PRESETS = [1, 2, 4, 6, 8];
@@ -58,7 +60,7 @@ function kmsUnits(rec: { killa: number; kanal: number; marla: number; sarsahi: n
   return rec.killa * 8 * 20 * 9 + rec.kanal * 20 * 9 + rec.marla * 9 + rec.sarsahi;
 }
 
-export function FardOcrViewer({ marlaStd, onSaveRecord }: FardOcrViewerProps) {
+export function FardOcrViewer({ marlaStd, onSaveRecord, onSendAllToBatwara }: FardOcrViewerProps) {
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -99,6 +101,7 @@ export function FardOcrViewer({ marlaStd, onSaveRecord }: FardOcrViewerProps) {
 
   const [copiedReport, setCopiedReport] = useState<boolean>(false);
   const [savedNotice, setSavedNotice] = useState<boolean>(false);
+  const [sentAllNotice, setSentAllNotice] = useState<boolean>(false);
 
   // Cleanup blob URL on unmount / change
   useEffect(() => {
@@ -443,6 +446,40 @@ export function FardOcrViewer({ marlaStd, onSaveRecord }: FardOcrViewerProps) {
     });
   }, [parsed, totalKilla, totalKanal, totalMarla, totalSarsahi, marlaStd]);
 
+  // Every detected Jamabandi parcel, valued in Kanal-Marla-Sarsahi and square yards.
+  const areaRows = useMemo(() => {
+    if (!parsed || parsed.areas.length === 0) return [];
+    return parsed.areas.map((area) => {
+      const result = computeFardHissa(area.killa, area.kanal, area.marla, area.sarsahi, 1, 1, marlaStd);
+      return { area, sqFt: result.totalSqFt, breakdown: result.totalBreakdown };
+    });
+  }, [parsed, marlaStd]);
+
+  const totalAreaLabel = useMemo(() => {
+    if (areaRows.length === 0) return '';
+    return areaRows.reduce((best, row) =>
+      kmsUnits(row.area) > kmsUnits(best.area) ? row : best,
+    ).area.label;
+  }, [areaRows]);
+
+  const handleSendAllToBatwara = () => {
+    if (!onSendAllToBatwara || shareRows.length === 0 || hissaResult.totalSqFt <= 0) return;
+    onSendAllToBatwara({
+      source: 'Fard OCR',
+      areaSqFt: hissaResult.totalSqFt,
+      shares: shareRows.map(({ share }, index) => ({
+        name: `हिस्सेदार ${index + 1}`,
+        numerator: share.numerator,
+        denominator: share.denominator,
+        percent: (share.numerator / share.denominator) * 100,
+      })),
+      killaKhasraNo: khasraNote.trim() || undefined,
+      note: `कुल खेवट ${formatPatwariString(hissaResult.totalBreakdown)}`,
+    });
+    setSentAllNotice(true);
+    window.setTimeout(() => setSentAllNotice(false), 2400);
+  };
+
   const handleCopyHissa = async () => {
     try {
       await navigator.clipboard.writeText(hissaResult.reportText);
@@ -765,140 +802,187 @@ export function FardOcrViewer({ marlaStd, onSaveRecord }: FardOcrViewerProps) {
         </div>
       )}
 
-      {/* Detected OCR Chips & Editable Text Box */}
-      {(ocrText || (parsed && (parsed.areas.length > 0 || parsed.shares.length > 0 || parsed.khasras.length > 0))) && (
-        <div className="space-y-2.5 p-3 rounded-xl bg-[#070c14] border border-slate-800">
-          {parsed && (parsed.areas.length > 0 || parsed.shares.length > 0 || parsed.khasras.length > 0) && (
-            <div className="space-y-2">
-              {parsed.areas.length > 0 && (
-                <div>
-                  <div className="text-[11px] font-bold text-emerald-400 mb-1">
-                    फर्द से मिला रकबा (टैप कर कैलकुलेटर में भरें):
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {parsed.areas.map((a) => (
-                      <button
-                        key={a.label}
-                        type="button"
-                        onClick={() => {
-                          setTotalKilla(a.killa);
-                          setTotalKanal(a.kanal);
-                          setTotalMarla(a.marla);
-                          setTotalSarsahi(a.sarsahi);
-                          setCalcSyncRev((r) => r + 1);
-                        }}
-                        className="px-2 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-[11px] font-bold text-emerald-200 cursor-pointer"
-                      >
-                        {a.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+      {/* Manual Jamabandi text entry — always available, works fully offline */}
+      <div className="space-y-1.5 p-3 rounded-xl bg-[#070c14] border border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="text-[11px] font-semibold text-slate-300">
+            जमाबंदी / फर्द टेक्स्ट (OCR या मैनुअल पेस्ट)
+          </label>
+          <button
+            type="button"
+            onClick={handleManualParseText}
+            disabled={!ocrText.trim()}
+            className="px-2.5 py-1 rounded bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-[11px] font-extrabold text-slate-950 cursor-pointer"
+          >
+            पटवारी तालिका बनाएं
+          </button>
+        </div>
+        <textarea
+          rows={3}
+          value={ocrText}
+          onChange={(e) => setOcrText(e.target.value)}
+          placeholder="जैसे: खेवट 42 · रकबा 198-11 · 4-0 नहरी · 8-0 · भाग 640/4001 480/4001 200/4001 1/4"
+          className="w-full px-2.5 py-2 rounded-lg bg-[#0f1724] border border-slate-700 text-xs font-mono text-slate-200 focus:border-emerald-500 focus:outline-none"
+        />
+      </div>
 
-              {parsed.shares.length > 0 && (
-                <div>
-                  <div className="text-[11px] font-bold text-amber-400 mb-1">
-                    फर्द से मिला हिस्सा (टैप कर चुनें):
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {parsed.shares.map((s) => (
-                      <button
-                        key={s.label}
-                        type="button"
-                        onClick={() => {
-                          setShareNum(s.numerator);
-                          setShareDen(s.denominator);
-                          setCalcSyncRev((r) => r + 1);
-                        }}
-                        className="px-2 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] font-mono font-bold text-amber-200 cursor-pointer"
-                      >
-                        {s.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {parsed.khasras.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-bold text-sky-400">खसरा/खेवट:</span>
-                  {parsed.khasras.map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setKhasraNote(k)}
-                      className="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-[11px] font-semibold text-sky-200 cursor-pointer"
-                    >
-                      {k}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-[11px] font-semibold text-slate-400">
-                OCR पढ़ा गया टेक्स्ट (सुधार कर दोबारा निकाल सकते हैं):
-              </label>
-              <button
-                type="button"
-                onClick={handleManualParseText}
-                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-sky-300 cursor-pointer"
-              >
-                दोबारा निकालें
-              </button>
-            </div>
-            <textarea
-              rows={3}
-              value={ocrText}
-              onChange={(e) => setOcrText(e.target.value)}
-              placeholder="OCR टेक्स्ट यहाँ दिखेगा या आप सीधा रकबा/हिस्सा (जैसे 16-12 हिस्सा 3/16) लिख सकते हैं..."
-              className="w-full px-2.5 py-2 rounded-lg bg-[#0f1724] border border-slate-700 text-xs font-mono text-slate-200 focus:border-emerald-500 focus:outline-none"
-            />
-          </div>
+      {/* Detected Khasra / Khewat chips */}
+      {parsed && parsed.khasras.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 p-3 rounded-xl bg-[#070c14] border border-slate-800">
+          <span className="text-[11px] font-bold text-sky-400">खसरा/खेवट:</span>
+          {parsed.khasras.map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setKhasraNote(k)}
+              className="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-[11px] font-semibold text-sky-200 cursor-pointer"
+            >
+              {k}
+            </button>
+          ))}
         </div>
       )}
 
-      {/* Per-shareholder area from the total Khewat (largest Kanal-Marla pair) */}
-      {shareRows.length > 0 && (
-        <div className="p-3 rounded-xl bg-[#070c14] border border-emerald-500/35 space-y-2">
+      {/* 100-Level Patwari Jamabandi & Hissa Table */}
+      {(areaRows.length > 0 || shareRows.length > 0) && (
+        <div className="p-3 rounded-xl bg-[#070c14] border border-emerald-500/35 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
             <div className="text-[11px] font-extrabold text-emerald-400">
-              कुल खेवट रकबा से प्रत्येक भाग का हिस्सा
+              पटवारी जमाबंदी तालिका · 100-लेवल हिस्सा इंजन
             </div>
             <span className="text-[10px] font-mono text-slate-400">
-              कुल: {formatPatwariString(hissaResult.totalBreakdown)} ·{' '}
+              कुल खेवट: {formatPatwariString(hissaResult.totalBreakdown)} ·{' '}
               {formatCleanNum(hissaResult.totalBreakdown.sqGaj, 2)} गज़
             </span>
           </div>
-          <div className="divide-y divide-slate-800/80">
-            {shareRows.map(({ share, result }) => (
+
+          {areaRows.length > 0 && (
+            <div>
+              <div className="mb-1 text-[11px] font-bold text-sky-300">
+                फर्द से मिला सभी रकबा (टैप कर कुल खेवट चुनें)
+              </div>
+              <div className="overflow-x-auto rounded-lg border border-slate-800">
+                <table className="w-full min-w-[360px] text-[11px]">
+                  <thead className="bg-[#0f1724] text-slate-400">
+                    <tr>
+                      <th className="px-2 py-1.5 text-left font-semibold">रकबा</th>
+                      <th className="px-2 py-1.5 text-left font-semibold">किल्ला-कनाल-मरला</th>
+                      <th className="px-2 py-1.5 text-right font-semibold">वर्ग गज़</th>
+                      <th className="px-2 py-1.5 text-right font-semibold">चुनें</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/80">
+                    {areaRows.map(({ area, breakdown }) => {
+                      const isTotal = area.label === totalAreaLabel;
+                      return (
+                        <tr key={area.label} className={isTotal ? 'bg-emerald-500/10' : ''}>
+                          <td className="px-2 py-1.5 font-mono font-bold text-emerald-200">
+                            {area.label.split(' (')[0]}
+                            {isTotal && (
+                              <span className="ml-1 rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] font-extrabold text-emerald-300">
+                                कुल खेवट
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-2 py-1.5 text-slate-100">{formatPatwariString(breakdown)}</td>
+                          <td className="px-2 py-1.5 text-right font-mono text-slate-300">
+                            {formatCleanNum(breakdown.sqGaj, 1)}
+                          </td>
+                          <td className="px-2 py-1.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTotalKilla(area.killa);
+                                setTotalKanal(area.kanal);
+                                setTotalMarla(area.marla);
+                                setTotalSarsahi(area.sarsahi);
+                                setCalcSyncRev((r) => r + 1);
+                              }}
+                              className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200 hover:bg-emerald-500 hover:text-slate-950"
+                            >
+                              चुनें
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {shareRows.length > 0 && (
+            <div>
+              <div className="mb-1 text-[11px] font-bold text-amber-300">
+                भाग हिस्सेदार — कुल खेवट के विरुद्ध सटीक हिस्सा
+              </div>
+              <div className="overflow-x-auto rounded-lg border border-slate-800">
+                <table className="w-full min-w-[480px] text-[11px]">
+                  <thead className="bg-[#0f1724] text-slate-400">
+                    <tr>
+                      <th className="px-2 py-1.5 text-left font-semibold">भाग</th>
+                      <th className="px-2 py-1.5 text-right font-semibold">प्रतिशत</th>
+                      <th className="px-2 py-1.5 text-left font-semibold">कनाल-मरला-सरसाही</th>
+                      <th className="px-2 py-1.5 text-right font-semibold">वर्ग गज़</th>
+                      <th className="px-2 py-1.5 text-right font-semibold">वर्ग फुट</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/80">
+                    {shareRows.map(({ share, result }) => (
+                      <tr
+                        key={share.label}
+                        onClick={() => {
+                          setShareNum(share.numerator);
+                          setShareDen(share.denominator);
+                          setCalcSyncRev((r) => r + 1);
+                        }}
+                        className="cursor-pointer hover:bg-amber-500/10"
+                      >
+                        <td className="px-2 py-1.5 font-mono font-bold text-amber-300">
+                          भाग {share.numerator}/{share.denominator}
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-mono text-slate-300">
+                          {((share.numerator / share.denominator) * 100).toFixed(2)}%
+                        </td>
+                        <td className="px-2 py-1.5 font-bold text-slate-100">
+                          {formatPatwariString(result.shareBreakdown)}
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-mono text-emerald-200">
+                          {formatCleanNum(result.shareBreakdown.sqGaj, 2)}
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-mono text-slate-300">
+                          {formatCleanNum(result.shareSqFt, 0)}
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="bg-emerald-500/10 font-bold">
+                      <td className="px-2 py-1.5 text-emerald-300">कुल खेवट</td>
+                      <td className="px-2 py-1.5 text-right font-mono text-emerald-300">100%</td>
+                      <td className="px-2 py-1.5 text-slate-100">
+                        {formatPatwariString(hissaResult.totalBreakdown)}
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono text-emerald-200">
+                        {formatCleanNum(hissaResult.totalBreakdown.sqGaj, 2)}
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono text-slate-300">
+                        {formatCleanNum(hissaResult.totalSqFt, 0)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
               <button
-                key={share.label}
                 type="button"
-                onClick={() => {
-                  setShareNum(share.numerator);
-                  setShareDen(share.denominator);
-                  setCalcSyncRev((r) => r + 1);
-                }}
-                className="w-full flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 py-1.5 text-left cursor-pointer group"
+                onClick={handleSendAllToBatwara}
+                disabled={!onSendAllToBatwara || hissaResult.totalSqFt <= 0}
+                className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-violet-500 px-3 py-2 text-xs font-extrabold text-white disabled:opacity-40"
               >
-                <span className="font-mono text-[11px] font-bold text-amber-300 group-hover:text-amber-200">
-                  भाग {share.numerator}/{share.denominator}
-                </span>
-                <span className="text-[11px] font-bold text-slate-100">
-                  {formatPatwariString(result.shareBreakdown)}
-                </span>
-                <span className="text-[10px] font-mono text-slate-400">
-                  {formatCleanNum(result.shareBreakdown.sqGaj, 2)} गज़ ·{' '}
-                  {formatCleanNum(result.shareSqFt, 0)} ft²
-                </span>
+                <Boxes className="w-4 h-4" />
+                {sentAllNotice ? '✅ सभी हिस्सेदार 3D बंटवारे में भेज दिए' : 'सभी हिस्सेदार 3D बंटवारे में भेजें'}
               </button>
-            ))}
-          </div>
+            </div>
+          )}
         </div>
       )}
 

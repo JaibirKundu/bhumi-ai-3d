@@ -9,6 +9,7 @@ export interface DetectedFardArea {
   marla: number;
   sarsahi: number;
   sourceText: string;
+  qualifier?: string;
 }
 
 export interface DetectedFardShare {
@@ -102,6 +103,20 @@ export function parseFardOcrText(rawText: string): ParsedFardData {
     khasras.push(clean);
   };
 
+  // Jamabandi usually writes the tag after the parcel ("4-0 नहरी"). Look only at the
+  // immediate non-digit suffix on the same line so neighbouring parcels do not leak tags.
+  const detectQualifier = (index: number, length: number): string => {
+    const newline = normalizedText.indexOf('\n', index + length);
+    const lineEnd = newline === -1 ? normalizedText.length : newline;
+    const after = normalizedText
+      .slice(index + length, Math.min(lineEnd, index + length + 12))
+      .split(/\d/)[0];
+    const found = after.match(/(नहरी|चाही|नहर|nahri|chahi|nahar)/i);
+    if (!found) return '';
+    const tag = found[1].toLowerCase();
+    return tag.startsWith('च') || tag === 'chahi' ? 'चाही' : 'नहरी';
+  };
+
   // 1. Detect Murabba // Killa patterns (e.g., 14//8, 25//12/1)
   for (const m of normalizedText.matchAll(/\b(\d{1,4}\s*\/\/\s*\d{1,3}(?:\/\d{1,2})?)\b/g)) {
     pushKhasra(`मुरब्बा/किल्ला ${m[1].replace(/\s+/g, '')}`);
@@ -122,13 +137,15 @@ export function parseFardOcrText(rawText: string): ParsedFardData {
     if (rawM < 20 && rawS < 9) {
       const killa = Math.floor(rawK / 8);
       const kanal = rawK % 8;
+      const qualifier = detectQualifier(m.index ?? 0, m[0].length);
       pushArea({
-        label: `${rawK} कनाल ${rawM} मरला${rawS > 0 ? ` ${rawS} सरसाही` : ''}`,
+        label: `${rawK} कनाल ${rawM} मरला${rawS > 0 ? ` ${rawS} सरसाही` : ''}${qualifier ? ` · ${qualifier}` : ''}`,
         killa,
         kanal,
         marla: rawM,
         sarsahi: rawS,
         sourceText: m[0],
+        qualifier: qualifier || undefined,
       });
     }
   }
@@ -141,13 +158,15 @@ export function parseFardOcrText(rawText: string): ParsedFardData {
     const kanal = Number(m[2]);
     const marla = m[3] ? Number(m[3]) : 0;
     if (kanal < 8 && marla < 20) {
+      const qualifier = detectQualifier(m.index ?? 0, m[0].length);
       pushArea({
-        label: `${killa} किल्ला ${kanal} कनाल ${marla} मरला`,
+        label: `${killa} किल्ला ${kanal} कनाल ${marla} मरला${qualifier ? ` · ${qualifier}` : ''}`,
         killa,
         kanal,
         marla,
         sarsahi: 0,
         sourceText: m[0],
+        qualifier: qualifier || undefined,
       });
     }
   }
@@ -160,13 +179,15 @@ export function parseFardOcrText(rawText: string): ParsedFardData {
     if (rawM >= 0 && rawM < 20 && rawK <= 2000 && !(rawK === 0 && rawM === 0)) {
       const killa = Math.floor(rawK / 8);
       const kanal = rawK % 8;
+      const qualifier = detectQualifier(m.index ?? 0, m[0].length);
       pushArea({
-        label: `${rawK}-${rawM} (${killa > 0 ? `${killa} किल्ला ` : ''}${kanal} कनाल ${rawM} मरला)`,
+        label: `${rawK}-${rawM}${qualifier ? ` ${qualifier}` : ''} (${killa > 0 ? `${killa} किल्ला ` : ''}${kanal} कनाल ${rawM} मरला)`,
         killa,
         kanal,
         marla: rawM,
         sarsahi: 0,
         sourceText: m[0],
+        qualifier: qualifier || undefined,
       });
     }
   }
@@ -179,13 +200,15 @@ export function parseFardOcrText(rawText: string): ParsedFardData {
     const kanal = Number(m[2]);
     const marla = Number(m[3]);
     if (marla < 20 && killa < 32) {
+      const qualifier = detectQualifier(m.index ?? 0, m[0].length);
       pushArea({
-        label: `${killa}-${kanal}-${marla} (${killa} किल्ला ${kanal} कनाल ${marla} मरला)`,
+        label: `${killa}-${kanal}-${marla}${qualifier ? ` ${qualifier}` : ''} (${killa} किल्ला ${kanal} कनाल ${marla} मरला)`,
         killa,
         kanal,
         marla,
         sarsahi: 0,
         sourceText: m[0],
+        qualifier: qualifier || undefined,
       });
     }
   }

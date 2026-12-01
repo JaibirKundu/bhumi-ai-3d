@@ -158,6 +158,26 @@ export interface SatMapState {
   zoom: number;
 }
 
+export interface BatwaraHandoffShare {
+  name: string;
+  numerator: number;
+  denominator: number;
+  percent: number;
+}
+
+/** One-tap payload used by the Map/Fard tools to seed the Khet 3D Batwara planner. */
+export interface BatwaraHandoffPayload {
+  source: string;
+  areaSqFt: number;
+  lengthFt?: number;
+  widthFt?: number;
+  shares: BatwaraHandoffShare[];
+  killaKhasraNo?: string;
+  note?: string;
+  /** Exact measured boundary corners, when the handoff came from the satellite map. */
+  points?: LatLngPoint[];
+}
+
 export interface SolutionSummary {
   headline: string;
   subline: string;
