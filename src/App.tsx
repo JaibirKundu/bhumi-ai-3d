@@ -325,7 +325,7 @@ export default function App() {
       { lat: 28.8957, lng: 76.6064 },
       { lat: 28.8957, lng: 76.6056 },
     ],
-    mapLayer: 'satellite',
+    mapLayer: 'google_hybrid',
     center: { lat: 28.89605, lng: 76.606 },
     zoom: 17,
   });
@@ -1390,6 +1390,7 @@ export default function App() {
                       return { ...prev, points: next };
                     })
                   }
+                  onToggleLayer={(mapLayer) => setSatMap((prev) => ({ ...prev, mapLayer }))}
                 />
               </ErrorBoundary>
             ) : (
@@ -1504,6 +1505,19 @@ export default function App() {
                 onClearPoints={() => setSatMap((prev) => ({ ...prev, points: [] }))}
                 onToggleLayer={(mapLayer) => setSatMap((prev) => ({ ...prev, mapLayer }))}
                 onSaveCurrent={handleSaveCurrent}
+                onSaveCustomRecord={(rec) => {
+                  const newRec: SavedRecord = {
+                    ...rec,
+                    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                    timestamp: new Date().toLocaleString('hi-IN', {
+                      day: '2-digit',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    }),
+                  };
+                  setSavedRecords((prev) => [newRec, ...prev].slice(0, 40));
+                }}
                 onDeleteRecord={(id) =>
                   setSavedRecords((prev) => prev.filter((r) => r.id !== id))
                 }

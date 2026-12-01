@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { LengthUnit, MarlaStandard, PlotState } from '../types/bhumi';
 import {
   computeAreaBreakdown,
@@ -11,6 +12,7 @@ import {
 } from '../utils/landMath';
 import { getKaramFeet } from '../utils/batwaraMath';
 import { MultiUnitStrip } from './MultiUnitStrip';
+import { NumericInput } from './NumericInput';
 
 interface PlotPanelProps {
   plot: PlotState;
@@ -19,6 +21,7 @@ interface PlotPanelProps {
 }
 
 export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
+  const [presetRev, setPresetRev] = useState(0);
   const update = (patch: Partial<PlotState>) => onChange({ ...plot, ...patch });
 
   const karamFt = getKaramFeet(marlaStd);
@@ -126,11 +129,12 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
               <label className="block text-xs font-semibold text-slate-400">
                 लंबाई / गहराई ({uLabel})
               </label>
-              <input
-                type="number"
+              <NumericInput
+                ariaLabel={`प्लॉट लंबाई (${uLabel})`}
+                value={plot.length}
                 min={1}
-                value={plot.length || ''}
-                onChange={(e) => update({ length: Math.max(0, Number(e.target.value)) })}
+                max={20000}
+                onChangeValue={(val) => update({ length: Math.max(1, val) })}
                 className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
               />
               <MultiUnitStrip feet={lenFt} karamFt={karamFt} compact />
@@ -139,11 +143,12 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
               <label className="block text-xs font-semibold text-slate-400">
                 चौड़ाई / फ्रंट ({uLabel})
               </label>
-              <input
-                type="number"
+              <NumericInput
+                ariaLabel={`प्लॉट चौड़ाई (${uLabel})`}
+                value={plot.width}
                 min={1}
-                value={plot.width || ''}
-                onChange={(e) => update({ width: Math.max(0, Number(e.target.value)) })}
+                max={20000}
+                onChangeValue={(val) => update({ width: Math.max(1, val) })}
                 className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
               />
               <MultiUnitStrip feet={widFt} karamFt={karamFt} compact />
@@ -156,11 +161,12 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
                 <label className="block text-xs font-semibold text-slate-400">
                   उत्तर भुजा ({uLabel})
                 </label>
-                <input
-                  type="number"
+                <NumericInput
+                  ariaLabel={`उत्तर भुजा (${uLabel})`}
+                  value={plot.north}
                   min={1}
-                  value={plot.north || ''}
-                  onChange={(e) => update({ north: Math.max(0, Number(e.target.value)) })}
+                  max={20000}
+                  onChangeValue={(val) => update({ north: Math.max(1, val) })}
                   className="w-full px-2.5 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
                 />
                 <MultiUnitStrip feet={nFt} karamFt={karamFt} compact />
@@ -169,11 +175,12 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
                 <label className="block text-xs font-semibold text-slate-400">
                   दक्षिण भुजा ({uLabel})
                 </label>
-                <input
-                  type="number"
+                <NumericInput
+                  ariaLabel={`दक्षिण भुजा (${uLabel})`}
+                  value={plot.south}
                   min={1}
-                  value={plot.south || ''}
-                  onChange={(e) => update({ south: Math.max(0, Number(e.target.value)) })}
+                  max={20000}
+                  onChangeValue={(val) => update({ south: Math.max(1, val) })}
                   className="w-full px-2.5 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
                 />
                 <MultiUnitStrip feet={sFt} karamFt={karamFt} compact />
@@ -182,11 +189,12 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
                 <label className="block text-xs font-semibold text-slate-400">
                   पूर्व भुजा ({uLabel})
                 </label>
-                <input
-                  type="number"
+                <NumericInput
+                  ariaLabel={`पूर्व भुजा (${uLabel})`}
+                  value={plot.east}
                   min={1}
-                  value={plot.east || ''}
-                  onChange={(e) => update({ east: Math.max(0, Number(e.target.value)) })}
+                  max={20000}
+                  onChangeValue={(val) => update({ east: Math.max(1, val) })}
                   className="w-full px-2.5 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
                 />
                 <MultiUnitStrip feet={eFt} karamFt={karamFt} compact />
@@ -195,11 +203,12 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
                 <label className="block text-xs font-semibold text-slate-400">
                   पश्चिम भुजा ({uLabel})
                 </label>
-                <input
-                  type="number"
+                <NumericInput
+                  ariaLabel={`पश्चिम भुजा (${uLabel})`}
+                  value={plot.west}
                   min={1}
-                  value={plot.west || ''}
-                  onChange={(e) => update({ west: Math.max(0, Number(e.target.value)) })}
+                  max={20000}
+                  onChangeValue={(val) => update({ west: Math.max(1, val) })}
                   className="w-full px-2.5 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
                 />
                 <MultiUnitStrip feet={wFt} karamFt={karamFt} compact />
@@ -209,11 +218,13 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
               <label className="block text-xs font-semibold text-sky-400">
                 तिरछी नाप / विकर्ण ({uLabel}) — सटीक हेरोन नाप के लिए (वैकल्पिक, 0 = औसत विधि)
               </label>
-              <input
-                type="number"
-                min={0}
+              <NumericInput
+                ariaLabel={`तिरछी नाप (${uLabel})`}
                 value={plot.diagonal}
-                onChange={(e) => update({ diagonal: Math.max(0, Number(e.target.value)) })}
+                min={0}
+                max={40000}
+                emitZeroOnEmpty
+                onChangeValue={(val) => update({ diagonal: Math.max(0, val) })}
                 className="w-full px-2.5 py-2 rounded-lg bg-[#070c14] border border-sky-800/70 text-sm font-mono font-bold text-sky-100 focus:border-sky-400 focus:outline-none"
               />
               {dFt > 0 && <MultiUnitStrip feet={dFt} karamFt={karamFt} compact />}
@@ -238,7 +249,10 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
                 <button
                   key={presetFt}
                   type="button"
-                  onClick={() => update({ setbackGaliFt: presetFt })}
+                  onClick={() => {
+                    update({ setbackGaliFt: presetFt });
+                    setPresetRev((r) => r + 1);
+                  }}
                   className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-colors cursor-pointer ${
                     setbackGaliFt === presetFt
                       ? 'bg-amber-400 text-slate-950'
@@ -250,15 +264,14 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
               ))}
             </div>
           </div>
-          <input
-            type="number"
+          <NumericInput
+            ariaLabel="गली या सेटबैक कटौती (फुट)"
+            value={setbackGaliFt}
             min={0}
             max={60}
-            step={0.5}
-            value={setbackGaliFt}
-            onChange={(e) =>
-              update({ setbackGaliFt: Math.max(0, Math.min(60, Number(e.target.value) || 0)) })
-            }
+            emitZeroOnEmpty
+            syncKey={presetRev}
+            onChangeValue={(val) => update({ setbackGaliFt: Math.max(0, Math.min(60, val)) })}
             className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-amber-200 focus:border-amber-400 focus:outline-none"
           />
           {setbackGaliFt > 0 && <MultiUnitStrip feet={setbackGaliFt} karamFt={karamFt} compact />}
@@ -311,12 +324,15 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
             <label className="block text-xs font-semibold text-slate-400 mb-1">
               भाव (₹ प्रति वर्ग गज़)
             </label>
-            <input
-              type="number"
+            <NumericInput
+              ariaLabel="भाव प्रति वर्ग गज़"
+              value={plot.ratePerGaj}
+              allowDecimal={false}
+              maxDecimals={0}
               min={0}
-              step={500}
-              value={plot.ratePerGaj || ''}
-              onChange={(e) => update({ ratePerGaj: Math.max(0, Number(e.target.value)) })}
+              max={50000000}
+              emitZeroOnEmpty
+              onChangeValue={(val) => update({ ratePerGaj: Math.max(0, val) })}
               className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-amber-500 focus:outline-none"
             />
           </div>
@@ -386,14 +402,12 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
             <label className="block text-xs font-semibold text-slate-400 mb-1">
               दीवार ऊंचाई (फुट)
             </label>
-            <input
-              type="number"
-              min={3}
-              max={12}
+            <NumericInput
+              ariaLabel="दीवार ऊंचाई (फुट)"
               value={plot.wallHeightFt}
-              onChange={(e) =>
-                update({ wallHeightFt: Math.max(2, Math.min(14, Number(e.target.value) || 6)) })
-              }
+              min={2}
+              max={14}
+              onChangeValue={(val) => update({ wallHeightFt: Math.max(2, Math.min(14, val)) })}
               className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
             />
           </div>

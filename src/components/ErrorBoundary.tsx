@@ -30,7 +30,26 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     return { hasError: true };
   }
 
-  componentDidCatch(_error: Error, _info: ErrorInfo) {
+  componentDidCatch(error: Error, _info: ErrorInfo) {
+    const msg = error?.message || '';
+    const isStaleBundleHookError =
+      /Invalid hook call|reading 'useMemo'|reading 'useState'|reading 'useEffect'|reading 'useRef'/i.test(
+        msg,
+      );
+
+    if (isStaleBundleHookError && typeof window !== 'undefined') {
+      const guardKey = 'bhumi_sw_healed_v3';
+      try {
+        if (!sessionStorage.getItem(guardKey)) {
+          sessionStorage.setItem(guardKey, '1');
+          void this.purgeCachesAndReload();
+          return;
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+
     // Automatic self-healing retry once on transient WebGL/DOM glitch
     if (this.state.recoveryCount < 1) {
       this.timer = window.setTimeout(() => {
@@ -43,6 +62,22 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     }
   }
 
+  private async purgeCachesAndReload() {
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+    } catch {
+      // ignore cleanup errors
+    }
+    window.location.reload();
+  }
+
   componentWillUnmount() {
     if (this.timer !== null) {
       window.clearTimeout(this.timer);
@@ -50,6 +85,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   handleManualRecover = () => {
+    if (this.state.recoveryCount >= 1) {
+      void this.purgeCachesAndReload();
+      return;
+    }
     this.props.onReset?.();
     this.setState({ hasError: false, recoveryCount: 0 });
   };

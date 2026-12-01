@@ -1,4 +1,11 @@
-import type { KhetState, MakanState, MultiCornerState, PlotState, SavedRecord } from '../types/bhumi';
+import type {
+  BatwaraUnit,
+  KhetState,
+  MakanState,
+  MultiCornerState,
+  PlotState,
+  SavedRecord,
+} from '../types/bhumi';
 import { buildDefaultMultiCorner } from './landMath';
 
 /**
@@ -55,7 +62,7 @@ export function sanitizeKhetState(khet: KhetState): KhetState {
   const maxKhal = Math.max(0, Math.floor(lengthFt * 0.35));
   const shares = Math.round(safeNum(khet.shares, 2, 2, 50));
 
-  const validUnit = (u: unknown) =>
+  const validUnit = (u: unknown): BatwaraUnit =>
     u === 'karam' || u === 'gaj' || u === 'ft' ? u : 'ft';
 
   const dimUnit = validUnit(khet.dimUnit);
@@ -174,8 +181,8 @@ export function sanitizePlotState(plot: PlotState): PlotState {
 export function sanitizeMakanState(makan: MakanState): MakanState {
   return {
     ...makan,
-    plotLengthFt: safePositive(makan.plotLengthFt, 50, 15, 300),
-    plotWidthFt: safePositive(makan.plotWidthFt, 30, 12, 300),
+    plotLengthFt: safePositive(makan.plotLengthFt, 50, 6, 300),
+    plotWidthFt: safePositive(makan.plotWidthFt, 30, 6, 300),
     floors: Math.round(safeNum(makan.floors, 2, 1, 4)),
     coveragePct: Math.round(safeNum(makan.coveragePct, 75, 45, 100)),
     frontSetbackFt: safeNum(makan.frontSetbackFt, 8, 0, 40),

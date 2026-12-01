@@ -149,9 +149,11 @@ export interface LatLngPoint {
   lng: number;
 }
 
+export type SatMapLayer = 'google_hybrid' | 'esri_hd' | 'street';
+
 export interface SatMapState {
   points: LatLngPoint[];
-  mapLayer: 'satellite' | 'street';
+  mapLayer: SatMapLayer;
   center: LatLngPoint;
   zoom: number;
 }

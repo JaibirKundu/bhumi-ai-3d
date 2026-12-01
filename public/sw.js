@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bhumi-ai-3d-offline-v1';
+const CACHE_NAME = 'bhumi-ai-3d-offline-v3';
 const CORE_ASSETS = [
   '/',
   '/index.html',
@@ -38,9 +38,19 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Only cache same-origin app assets; skip API/websocket/chrome-extension requests
+  // Only cache same-origin production assets; NEVER intercept Vite dev modules or APIs
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/@vite/')) return;
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/@vite/') ||
+    url.pathname.startsWith('/@react-refresh') ||
+    url.pathname.startsWith('/@fs/') ||
+    url.pathname.startsWith('/@id/') ||
+    url.pathname.startsWith('/node_modules/') ||
+    url.pathname.startsWith('/src/')
+  ) {
+    return;
+  }
 
   // Navigation requests: cache-first with instant fallback to cached index.html when offline
   if (req.mode === 'navigate') {

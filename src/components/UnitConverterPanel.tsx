@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ArrowLeftRight,
   Calculator,
@@ -19,6 +19,7 @@ import {
   type LandRecordKMS,
 } from '../utils/patwariMathEngine';
 import { MultiUnitStrip } from './MultiUnitStrip';
+import { NumericInput } from './NumericInput';
 
 interface UnitConverterPanelProps {
   marlaStd: MarlaStandard;
@@ -63,12 +64,9 @@ export function UnitConverterPanel({
   onAreaChange,
   onLengthChange,
 }: UnitConverterPanelProps) {
-  // Active input tracking so decimal typing (e.g. "1.", "0.0") is never overwritten mid-keystroke
-  const [activeAreaKey, setActiveAreaKey] = useState<string | null>(null);
-  const [rawAreaInput, setRawAreaInput] = useState<string>('');
-
-  const [activeLengthKey, setActiveLengthKey] = useState<LengthUnitKey | null>(null);
-  const [rawLengthInput, setRawLengthInput] = useState<string>('');
+  const [areaSyncRev, setAreaSyncRev] = useState(0);
+  const [lengthSyncRev, setLengthSyncRev] = useState(0);
+  const [arithSyncRev, setArithSyncRev] = useState(0);
 
   // Kanal-Marla-Sarsahi Land Arithmetic Calculator (Default example from Patwari standard)
   const [arithOp, setArithOp] = useState<'add' | 'subtract'>('add');
@@ -232,57 +230,30 @@ export function UnitConverterPanel({
     },
   ];
 
-  // Clear raw override when standard or state switches so recalculated values display immediately
-  useEffect(() => {
-    setActiveAreaKey(null);
-    setActiveLengthKey(null);
-  }, [marlaStd, stateId]);
-
-  const handleAreaInput = (key: string, raw: string, sqFtPerUnit: number) => {
-    setActiveAreaKey(key);
-    setRawAreaInput(raw);
-    const parsed = parseFloat(raw);
-    if (raw.trim() === '' || Number.isNaN(parsed) || !Number.isFinite(parsed)) {
-      onAreaChange(0);
-      return;
-    }
-    onAreaChange(Math.max(0, parsed) * sqFtPerUnit);
-  };
-
-  const handleLengthInput = (key: LengthUnitKey, raw: string, ftPerUnit: number) => {
-    setActiveLengthKey(key);
-    setRawLengthInput(raw);
-    const parsed = parseFloat(raw);
-    if (raw.trim() === '' || Number.isNaN(parsed)) {
-      onLengthChange(0);
-      return;
-    }
-    onLengthChange(Math.max(0, parsed) * ftPerUnit);
-  };
-
   const setQuickArea = (key: AreaUnitKey, qty: number) => {
     const unit = areaUnits.find((u) => u.key === key);
     if (!unit) return;
-    setActiveAreaKey(null);
     onAreaChange(qty * unit.sqFtPerUnit);
+    setAreaSyncRev((r) => r + 1);
   };
 
   const setQuickLength = (key: LengthUnitKey, qty: number) => {
     const unit = lengthUnits.find((u) => u.key === key);
     if (!unit) return;
-    setActiveLengthKey(null);
     onLengthChange(qty * unit.ftPerUnit);
+    setLengthSyncRev((r) => r + 1);
   };
 
-  const updateRecA = (field: keyof LandRecordKMS, raw: string) => {
-    const num = Math.max(0, Number(raw) || 0);
-    setRecA((prev) => ({ ...prev, [field]: num }));
+  const updateRecA = (field: keyof LandRecordKMS, num: number) => {
+    setRecA((prev) => ({ ...prev, [field]: Math.max(0, num) }));
   };
 
-  const updateRecB = (field: keyof LandRecordKMS, raw: string) => {
-    const num = Math.max(0, Number(raw) || 0);
-    setRecB((prev) => ({ ...prev, [field]: num }));
+  const updateRecB = (field: keyof LandRecordKMS, num: number) => {
+    setRecB((prev) => ({ ...prev, [field]: Math.max(0, num) }));
   };
+
+  const areaSyncKey = `${marlaStd}-${stateId}-${areaSyncRev}`;
+  const lengthSyncKey = `${marlaStd}-${lengthSyncRev}`;
 
   return (
     <div className="space-y-5 w-full max-w-full overflow-hidden">
@@ -343,8 +314,8 @@ export function UnitConverterPanel({
             <button
               type="button"
               onClick={() => {
-                setActiveAreaKey(null);
                 onAreaChange(0);
+                setAreaSyncRev((r) => r + 1);
               }}
               title="साफ़ करें"
               className="p-1.5 rounded-md bg-[#070c14] border border-slate-700 hover:border-slate-500 text-slate-400 hover:text-slate-100 transition-colors cursor-pointer"
@@ -356,18 +327,11 @@ export function UnitConverterPanel({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {areaUnits.map((unit) => {
-            const isEditing = activeAreaKey === unit.key;
             const computedVal = areaSqFt / unit.sqFtPerUnit;
-            const displayValue = isEditing ? rawAreaInput : formatCleanNumber(computedVal);
-
             return (
               <div
                 key={unit.key}
-                className={`rounded-lg p-3 border transition-colors min-w-0 ${
-                  isEditing
-                    ? 'bg-[#070c14] border-emerald-500'
-                    : 'bg-[#070c14]/75 border-slate-800 hover:border-slate-700'
-                }`}
+                className="rounded-lg p-3 border transition-colors min-w-0 bg-[#070c14]/75 border-slate-800 hover:border-slate-700 focus-within:border-emerald-500 focus-within:bg-[#070c14]"
               >
                 <div className="flex items-baseline justify-between gap-2 mb-1.5">
                   <label
@@ -380,19 +344,16 @@ export function UnitConverterPanel({
                     {unit.labelEn}
                   </span>
                 </div>
-                <input
+                <NumericInput
                   id={`area-${unit.key}`}
-                  type="number"
-                  inputMode="decimal"
-                  step="any"
+                  ariaLabel={unit.labelHi}
+                  value={computedVal}
                   min={0}
-                  value={displayValue}
-                  onFocus={() => {
-                    setActiveAreaKey(unit.key);
-                    setRawAreaInput(displayValue);
-                  }}
-                  onBlur={() => setActiveAreaKey(null)}
-                  onChange={(e) => handleAreaInput(unit.key, e.target.value, unit.sqFtPerUnit)}
+                  max={1_000_000_000}
+                  emitZeroOnEmpty
+                  formatValue={formatCleanNumber}
+                  syncKey={areaSyncKey}
+                  onChangeValue={(val) => onAreaChange(Math.max(0, val) * unit.sqFtPerUnit)}
                   className="w-full px-3 py-2 rounded-md bg-[#0f1724] border border-slate-700/90 text-sm sm:text-base font-mono tabular-nums font-bold text-emerald-300 focus:border-emerald-400 focus:outline-none"
                 />
                 <div className="text-[11px] text-slate-500 font-mono mt-1.5 truncate">
@@ -417,17 +378,11 @@ export function UnitConverterPanel({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {activeState.units.map((u) => {
               const unitKey = `state-${activeState.id}-${u.id}`;
-              const isEditing = activeAreaKey === unitKey;
               const computedVal = areaSqFt / u.sqFt;
-              const displayValue = isEditing ? rawAreaInput : formatCleanNumber(computedVal);
               return (
                 <div
                   key={unitKey}
-                  className={`rounded-lg p-2.5 border transition-colors min-w-0 ${
-                    isEditing
-                      ? 'bg-[#070c14] border-amber-400'
-                      : 'bg-[#070c14]/75 border-slate-800 hover:border-slate-700'
-                  }`}
+                  className="rounded-lg p-2.5 border transition-colors min-w-0 bg-[#070c14]/75 border-slate-800 hover:border-slate-700 focus-within:border-amber-400 focus-within:bg-[#070c14]"
                 >
                   <div className="flex items-baseline justify-between gap-1.5 mb-1">
                     <label
@@ -440,19 +395,16 @@ export function UnitConverterPanel({
                       {u.nameEn}
                     </span>
                   </div>
-                  <input
+                  <NumericInput
                     id={unitKey}
-                    type="number"
-                    inputMode="decimal"
-                    step="any"
+                    ariaLabel={u.nameHi}
+                    value={computedVal}
                     min={0}
-                    value={displayValue}
-                    onFocus={() => {
-                      setActiveAreaKey(unitKey);
-                      setRawAreaInput(displayValue);
-                    }}
-                    onBlur={() => setActiveAreaKey(null)}
-                    onChange={(e) => handleAreaInput(unitKey, e.target.value, u.sqFt)}
+                    max={1_000_000_000}
+                    emitZeroOnEmpty
+                    formatValue={formatCleanNumber}
+                    syncKey={areaSyncKey}
+                    onChangeValue={(val) => onAreaChange(Math.max(0, val) * u.sqFt)}
                     className="w-full px-2.5 py-1.5 rounded-md bg-[#0f1724] border border-slate-700/90 text-sm font-mono tabular-nums font-bold text-amber-300 focus:border-amber-400 focus:outline-none"
                   />
                   <div className="text-[10px] text-slate-500 font-mono mt-1 truncate">
@@ -514,6 +466,7 @@ export function UnitConverterPanel({
                 setArithOp('add');
                 setRecA({ killa: 0, kanal: 3, marla: 14, sarsahi: 6 });
                 setRecB({ killa: 0, kanal: 2, marla: 8, sarsahi: 5 });
+                setArithSyncRev((r) => r + 1);
               }}
               className="px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-slate-200 cursor-pointer"
             >
@@ -537,12 +490,16 @@ export function UnitConverterPanel({
               ).map((f) => (
                 <div key={f.key} className="min-w-0">
                   <label className="block text-[10px] text-slate-400 mb-1">{f.label}</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step={f.key === 'sarsahi' ? 'any' : 1}
+                  <NumericInput
+                    ariaLabel={`पहला रकबा ${f.label}`}
                     value={recA[f.key]}
-                    onChange={(e) => updateRecA(f.key, e.target.value)}
+                    allowDecimal={f.key === 'sarsahi'}
+                    maxDecimals={f.key === 'sarsahi' ? 2 : 0}
+                    min={0}
+                    max={100000}
+                    emitZeroOnEmpty
+                    syncKey={arithSyncRev}
+                    onChangeValue={(num) => updateRecA(f.key, num)}
                     className="w-full px-2 py-1.5 rounded-md bg-[#0f1724] border border-slate-700 text-sm font-mono tabular-nums font-bold text-slate-100 focus:border-emerald-400 focus:outline-none"
                   />
                 </div>
@@ -566,12 +523,16 @@ export function UnitConverterPanel({
               ).map((f) => (
                 <div key={f.key} className="min-w-0">
                   <label className="block text-[10px] text-slate-400 mb-1">{f.label}</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step={f.key === 'sarsahi' ? 'any' : 1}
+                  <NumericInput
+                    ariaLabel={`दूसरा रकबा ${f.label}`}
                     value={recB[f.key]}
-                    onChange={(e) => updateRecB(f.key, e.target.value)}
+                    allowDecimal={f.key === 'sarsahi'}
+                    maxDecimals={f.key === 'sarsahi' ? 2 : 0}
+                    min={0}
+                    max={100000}
+                    emitZeroOnEmpty
+                    syncKey={arithSyncRev}
+                    onChangeValue={(num) => updateRecB(f.key, num)}
                     className="w-full px-2 py-1.5 rounded-md bg-[#0f1724] border border-slate-700 text-sm font-mono tabular-nums font-bold text-slate-100 focus:border-sky-400 focus:outline-none"
                   />
                 </div>
@@ -609,8 +570,8 @@ export function UnitConverterPanel({
           <button
             type="button"
             onClick={() => {
-              setActiveAreaKey(null);
               onAreaChange(arithResult.absSqFt);
+              setAreaSyncRev((r) => r + 1);
             }}
             className="px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -667,8 +628,8 @@ export function UnitConverterPanel({
             <button
               type="button"
               onClick={() => {
-                setActiveLengthKey(null);
                 onLengthChange(0);
+                setLengthSyncRev((r) => r + 1);
               }}
               title="साफ़ करें"
               className="p-1.5 rounded-md bg-[#070c14] border border-slate-700 hover:border-slate-500 text-slate-400 hover:text-slate-100 transition-colors cursor-pointer"
@@ -686,18 +647,11 @@ export function UnitConverterPanel({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {lengthUnits.map((unit) => {
-            const isEditing = activeLengthKey === unit.key;
             const computedVal = lengthFt / unit.ftPerUnit;
-            const displayValue = isEditing ? rawLengthInput : formatCleanNumber(computedVal);
-
             return (
               <div
                 key={unit.key}
-                className={`rounded-lg p-3 border transition-colors min-w-0 ${
-                  isEditing
-                    ? 'bg-[#070c14] border-sky-400'
-                    : 'bg-[#070c14]/75 border-slate-800 hover:border-slate-700'
-                }`}
+                className="rounded-lg p-3 border transition-colors min-w-0 bg-[#070c14]/75 border-slate-800 hover:border-slate-700 focus-within:border-sky-400 focus-within:bg-[#070c14]"
               >
                 <div className="flex items-baseline justify-between gap-2 mb-1.5">
                   <label
@@ -710,19 +664,16 @@ export function UnitConverterPanel({
                     {unit.labelEn}
                   </span>
                 </div>
-                <input
+                <NumericInput
                   id={`len-${unit.key}`}
-                  type="number"
-                  inputMode="decimal"
-                  step="any"
+                  ariaLabel={unit.labelHi}
+                  value={computedVal}
                   min={0}
-                  value={displayValue}
-                  onFocus={() => {
-                    setActiveLengthKey(unit.key);
-                    setRawLengthInput(displayValue);
-                  }}
-                  onBlur={() => setActiveLengthKey(null)}
-                  onChange={(e) => handleLengthInput(unit.key, e.target.value, unit.ftPerUnit)}
+                  max={10_000_000}
+                  emitZeroOnEmpty
+                  formatValue={formatCleanNumber}
+                  syncKey={lengthSyncKey}
+                  onChangeValue={(val) => onLengthChange(Math.max(0, val) * unit.ftPerUnit)}
                   className="w-full px-3 py-2 rounded-md bg-[#0f1724] border border-slate-700/90 text-sm sm:text-base font-mono tabular-nums font-bold text-sky-300 focus:border-sky-400 focus:outline-none"
                 />
                 <div className="text-[11px] text-slate-500 font-mono mt-1.5 truncate">

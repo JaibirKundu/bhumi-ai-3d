@@ -1,9 +1,10 @@
-const OFFLINE_CACHE_NAME = 'bhumi-ai-3d-offline-v1';
+const OFFLINE_CACHE_NAME = 'bhumi-ai-3d-offline-v2';
 const OFFLINE_READY_KEY = 'bhumi_ai_offline_ready_v1';
 
 /**
- * Registers the local Service Worker (/sw.js) and pre-warms CacheStorage + localStorage
+ * Registers the local Service Worker (/sw.js) in production builds and pre-warms CacheStorage + localStorage
  * so Bhumi-AI 3D runs 100% offline with 0ms latency even when Wi-Fi & mobile data are off.
+ * In Vite dev mode, cleans up any stale SW/dev module cache to prevent duplicate React pre-bundle mismatches.
  */
 export async function initOfflineRuntime(): Promise<boolean> {
   if (typeof window === 'undefined') return false;
@@ -14,7 +15,28 @@ export async function initOfflineRuntime(): Promise<boolean> {
     // ignore storage quota restrictions
   }
 
-  // Register local Service Worker cleanly
+  // In Vite dev mode, avoid intercepting /src/ or /node_modules/.vite/deps/ with a cache-first SW
+  if (import.meta.env.DEV) {
+    if ('serviceWorker' in navigator) {
+      try {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      } catch {
+        // ignore SW unregister errors
+      }
+    }
+    if ('caches' in window) {
+      try {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      } catch {
+        // ignore cache clear errors
+      }
+    }
+    return true;
+  }
+
+  // Production build: Register local Service Worker cleanly
   if ('serviceWorker' in navigator) {
     try {
       await navigator.serviceWorker.register('/sw.js', { scope: '/' });
@@ -23,7 +45,7 @@ export async function initOfflineRuntime(): Promise<boolean> {
     }
   }
 
-  // Proactively cache currently loaded same-origin scripts/styles/document in CacheStorage
+  // Proactively cache currently loaded same-origin production scripts/styles/document in CacheStorage
   if ('caches' in window) {
     try {
       const cache = await caches.open(OFFLINE_CACHE_NAME);
@@ -37,7 +59,12 @@ export async function initOfflineRuntime(): Promise<boolean> {
           if (!raw) return;
           try {
             const parsed = new URL(raw, window.location.origin);
-            if (parsed.origin === window.location.origin && !parsed.pathname.startsWith('/@vite/')) {
+            if (
+              parsed.origin === window.location.origin &&
+              !parsed.pathname.startsWith('/@vite/') &&
+              !parsed.pathname.startsWith('/src/') &&
+              !parsed.pathname.startsWith('/node_modules/')
+            ) {
               urls.add(parsed.pathname + parsed.search);
             }
           } catch {

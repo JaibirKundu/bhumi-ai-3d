@@ -431,18 +431,18 @@ export function computeDetailedMakanEstimate(
   sideSetbackFt = 0,
   galiDeductionFt = 0,
 ): DetailedMakanEstimate {
-  const L = Math.max(12, plotLengthFt);
-  const W = Math.max(10, plotWidthFt);
+  const L = Math.max(6, plotLengthFt);
+  const W = Math.max(6, plotWidthFt);
   const grossPlotSqFt = L * W;
   const safeGali = Math.max(0, Math.min(L * 0.4, galiDeductionFt));
   const galiDeductionSqFt = safeGali * W;
-  const afterGaliL = Math.max(10, L - safeGali);
+  const afterGaliL = Math.max(4, L - safeGali);
 
-  const usableDepthAfterSetback = Math.max(8, afterGaliL - Math.max(0, frontSetbackFt) - Math.max(0, rearSetbackFt));
-  const usableWidthAfterSetback = Math.max(8, W - Math.max(0, sideSetbackFt));
+  const usableDepthAfterSetback = Math.max(4, afterGaliL - Math.max(0, frontSetbackFt) - Math.max(0, rearSetbackFt));
+  const usableWidthAfterSetback = Math.max(4, W - Math.max(0, sideSetbackFt));
   const maxBuildableBySetback = usableDepthAfterSetback * usableWidthAfterSetback;
 
-  const netPlotAfterGali = Math.max(80, grossPlotSqFt - galiDeductionSqFt);
+  const netPlotAfterGali = Math.max(16, grossPlotSqFt - galiDeductionSqFt);
   const byPctSqFt = (netPlotAfterGali * Math.min(100, Math.max(40, coveragePct))) / 100;
   // Respect both coverage percentage AND physical setback envelope
   const floorAreaSqFt = Math.round(Math.min(byPctSqFt, maxBuildableBySetback));

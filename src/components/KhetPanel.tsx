@@ -28,11 +28,11 @@ import {
   formatCleanNum,
   ftToBatwaraUnit,
   getKaramFeet,
-  sanitizeNumericString,
 } from '../utils/batwaraMath';
 import { BatwaraMap2D } from './BatwaraMap2D';
 import { ChaturbhujMap2D } from './ChaturbhujMap2D';
 import { MultiUnitStrip } from './MultiUnitStrip';
+import { NumericInput } from './NumericInput';
 import { DEFAULT_CHATURBHUJ, solveChaturbhuj } from '../utils/patwariMathEngine';
 import {
   AlertTriangle,
@@ -65,10 +65,12 @@ interface CleanNumInputProps {
   placeholder?: string;
   className?: string;
   ariaLabel?: string;
+  syncKey?: string | number;
 }
 
 /**
- * Leading-zero-free reactive numeric input ("011" -> "11") with instant 0ms updates.
+ * Leading-zero-free reactive numeric input backed by shared NumericInput
+ * so Backspace clears completely to "" and never snaps back to 0, 5, 6, or 30.
  */
 function CleanNumInput({
   value,
@@ -80,47 +82,21 @@ function CleanNumInput({
   placeholder,
   className,
   ariaLabel,
+  syncKey,
 }: CleanNumInputProps) {
-  const [focused, setFocused] = useState(false);
-  const [draft, setDraft] = useState<string>(() => formatCleanNum(value, maxDecimals));
-
-  const displayVal = focused ? draft : formatCleanNum(value, maxDecimals);
-
-  const handleFocus = () => {
-    setDraft(formatCleanNum(value, maxDecimals));
-    setFocused(true);
-  };
-
-  const handleChange = (raw: string) => {
-    const clean = sanitizeNumericString(raw, allowDecimal);
-    setDraft(clean);
-    if (clean === '' || clean === '.') {
-      onChangeValue(min);
-      return;
-    }
-    const parsed = Number(clean);
-    if (Number.isFinite(parsed)) {
-      const clamped = Math.max(min, Math.min(max, parsed));
-      onChangeValue(clamped);
-    }
-  };
-
-  const handleBlur = () => {
-    setFocused(false);
-    setDraft(formatCleanNum(value, maxDecimals));
-  };
-
   return (
-    <input
-      type="text"
-      inputMode={allowDecimal ? 'decimal' : 'numeric'}
-      aria-label={ariaLabel}
+    <NumericInput
+      value={value}
+      onChangeValue={onChangeValue}
+      allowDecimal={allowDecimal}
+      maxDecimals={maxDecimals}
+      min={min}
+      max={max}
       placeholder={placeholder}
-      value={displayVal}
-      onFocus={handleFocus}
-      onBlur={handleBlur}
-      onChange={(e) => handleChange(e.target.value)}
       className={className}
+      ariaLabel={ariaLabel}
+      emitZeroOnEmpty={min === 0}
+      syncKey={syncKey}
     />
   );
 }
@@ -741,7 +717,7 @@ export function KhetPanel({
             {/* Scaled 2D CAD Map with Compass & Corner Angles */}
             <ChaturbhujMap2D
               result={chaturbhujRes}
-              karamFt={karamFt}
+              marlaStd={marlaStd}
               compassRotationDeg={compassRotationDeg}
             />
           </div>
@@ -1015,11 +991,12 @@ export function KhetPanel({
                     <label className="block text-xs font-semibold text-slate-400">
                       लंबाई (फुट)
                     </label>
-                    <input
-                      type="number"
-                      min={10}
-                      value={khet.lengthFt || ''}
-                      onChange={(e) => update({ lengthFt: Math.max(0, Number(e.target.value)) })}
+                    <NumericInput
+                      ariaLabel="खेत की लंबाई (फुट)"
+                      value={khet.lengthFt}
+                      min={5}
+                      max={50000}
+                      onChangeValue={(val) => update({ lengthFt: Math.max(5, val) })}
                       className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
                     />
                     <MultiUnitStrip feet={khet.lengthFt} karamFt={karamFt} compact />
@@ -1028,11 +1005,12 @@ export function KhetPanel({
                     <label className="block text-xs font-semibold text-slate-400">
                       चौड़ाई (फुट)
                     </label>
-                    <input
-                      type="number"
-                      min={10}
-                      value={khet.widthFt || ''}
-                      onChange={(e) => update({ widthFt: Math.max(0, Number(e.target.value)) })}
+                    <NumericInput
+                      ariaLabel="खेत की चौड़ाई (फुट)"
+                      value={khet.widthFt}
+                      min={5}
+                      max={50000}
+                      onChangeValue={(val) => update({ widthFt: Math.max(5, val) })}
                       className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
                     />
                     <MultiUnitStrip feet={khet.widthFt} karamFt={karamFt} compact />
@@ -1787,11 +1765,13 @@ export function KhetPanel({
                     <label className="block text-xs font-semibold text-slate-400">
                       रास्ता / गली (फुट)
                     </label>
-                    <input
-                      type="number"
-                      min={0}
+                    <NumericInput
+                      ariaLabel="रास्ता या गली (फुट)"
                       value={khet.roadFt}
-                      onChange={(e) => update({ roadFt: Math.max(0, Number(e.target.value)) })}
+                      min={0}
+                      max={2000}
+                      emitZeroOnEmpty
+                      onChangeValue={(val) => update({ roadFt: Math.max(0, val) })}
                       className="w-full px-2.5 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
                     />
                     {khet.roadFt > 0 && (
@@ -1802,11 +1782,13 @@ export function KhetPanel({
                     <label className="block text-xs font-semibold text-slate-400">
                       पानी खाल (फुट)
                     </label>
-                    <input
-                      type="number"
-                      min={0}
+                    <NumericInput
+                      ariaLabel="पानी खाल (फुट)"
                       value={khet.khalFt}
-                      onChange={(e) => update({ khalFt: Math.max(0, Number(e.target.value)) })}
+                      min={0}
+                      max={1000}
+                      emitZeroOnEmpty
+                      onChangeValue={(val) => update({ khalFt: Math.max(0, val) })}
                       className="w-full px-2.5 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
                     />
                     {khet.khalFt > 0 && (
@@ -1817,13 +1799,12 @@ export function KhetPanel({
                     <label className="block text-xs font-semibold text-slate-400 mb-1">
                       प्लॉट साइज (गज़)
                     </label>
-                    <input
-                      type="number"
-                      min={25}
+                    <NumericInput
+                      ariaLabel="प्लॉट साइज (गज़)"
                       value={khet.plotGaj}
-                      onChange={(e) =>
-                        update({ plotGaj: Math.max(25, Number(e.target.value) || 100) })
-                      }
+                      min={15}
+                      max={25000}
+                      onChangeValue={(val) => update({ plotGaj: Math.max(15, val) })}
                       className="w-full px-2.5 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
                     />
                   </div>
@@ -1901,11 +1882,13 @@ export function KhetPanel({
                       <label className="block text-[11px] font-mono text-slate-400 mb-1">
                         {CORNER_LABELS[idx]}–{nextLabel} (ft)
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
+                        ariaLabel={`भुजा ${CORNER_LABELS[idx]}–${nextLabel}`}
+                        value={side}
                         min={1}
-                        value={side || ''}
-                        onChange={(e) => updateSide(idx, Number(e.target.value))}
+                        max={20000}
+                        syncKey={khet.multiCorner.corners}
+                        onChangeValue={(val) => updateSide(idx, val)}
                         className="w-full px-2.5 py-1.5 rounded-lg bg-[#070c14] border border-slate-700 text-xs font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
                       />
                     </div>
@@ -1926,11 +1909,13 @@ export function KhetPanel({
                       <label className="block text-[11px] font-mono text-sky-300 mb-1">
                         विकर्ण A–{CORNER_LABELS[idx + 2]} (ft)
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
+                        ariaLabel={`विकर्ण A–${CORNER_LABELS[idx + 2]}`}
+                        value={diag}
                         min={1}
-                        value={diag || ''}
-                        onChange={(e) => updateDiagonal(idx, Number(e.target.value))}
+                        max={40000}
+                        syncKey={khet.multiCorner.corners}
+                        onChangeValue={(val) => updateDiagonal(idx, val)}
                         className="w-full px-2.5 py-1.5 rounded-lg bg-[#070c14] border border-sky-800/70 text-xs font-mono font-bold text-sky-100 focus:border-sky-400 focus:outline-none"
                       />
                     </div>
