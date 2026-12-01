@@ -69,7 +69,7 @@ export function getFuzzyLandQueryDetails(query: string): FuzzyLandQueryDetails {
     const areaSqFt = 43_560;
     return {
       correctedQuery,
-      answer: `1 किल्ला = 1 एकड़ = 43,560 वर्ग फुट = 4,840 वर्ग गज़।`,
+      answer: '1 किल्ला = 1 एकड़ = 43,560 वर्ग फुट = 4,840 वर्ग गज़।',
       areaSqFt,
       lengthFt: 220,
       widthFt: 198,
@@ -87,7 +87,7 @@ export function getFuzzyLandQueryDetails(query: string): FuzzyLandQueryDetails {
     return { correctedQuery, areaSqFt: lengthFt * widthFt, lengthFt, widthFt, karamFt, stateId, unitLabel: 'आयताकार नाप', illustrative: false };
   }
 
-  const unitArea = q.match(/(\d+(?:\.\d+)?)\s*(किल्ला|एकड़|acre|kanal|कनाल|marla|मरला|sq\.?\s*ft|sqft|वर्ग फुट|gaj|gaz|गज|गज़|bigha|बीघा)\b?/i);
+  const unitArea = q.match(/(\d+(?:\.\d+)?)\s*(किल्ला|एकड़|acre|kanal|कनाल|marla|मरला|sq\.?\s*ft|sqft|वर्ग फुट|gaj|gaz|गज|गज़|bigha|बीघा)(?![a-z])/i);
   if (unitArea) {
     const amount = Number(unitArea[1]);
     const unit = unitArea[2];
@@ -98,7 +98,6 @@ export function getFuzzyLandQueryDetails(query: string): FuzzyLandQueryDetails {
     const factor = factors.find(([pattern]) => pattern.test(unit))?.[1];
     if (factor) {
       const areaSqFt = amount * factor;
-      // Explicitly solve a single supplied side against a separately stated area.
       const sideMatch = q.match(new RegExp(`(?:bhuja|side|length|width|भुजा|लंबाई|चौड़ाई)[^\\d]{0,24}(\\d+(?:\\.\\d+)?)\\s*(${LENGTH_UNIT})?`, 'i'))
         ?? q.match(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(${LENGTH_UNIT})\\s*(?:की|ki)?\\s*(?:एक|1)?\\s*(?:भुजा|bhuja|side)`, 'i'));
       if (sideMatch) {
