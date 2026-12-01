@@ -12,6 +12,7 @@ import {
 import type { MarlaStandard } from '../types/bhumi';
 import { INDIA_STATE_STANDARDS, type IndiaStateId } from '../utils/indiaStandards';
 import {
+  computeAreaBreakdown,
   computeLandArithmetic,
   SQFT_PER_BISWA,
   SQFT_PER_KACHCHA_BIGHA,
@@ -44,7 +45,19 @@ type AreaUnitKey =
   | 'kachchaBigha'
   | 'puccaBigha'
   | 'killa'
-  | 'hectare';
+  | 'hectare'
+  | 'kattha'
+  | 'dhur'
+  | 'guntha'
+  | 'cent'
+  | 'ground'
+  | 'ankanam'
+  | 'kuncham'
+  | 'vigha'
+  | 'mpBigha'
+  | 'biharBigha'
+  | 'lessa'
+  | 'chatak';
 
 type LengthUnitKey = 'cm' | 'inch' | 'ft' | 'gaj' | 'karam' | 'meter';
 
@@ -75,6 +88,12 @@ export function UnitConverterPanel({
   const [recA, setRecA] = useState<LandRecordKMS>({ killa: 0, kanal: 3, marla: 14, sarsahi: 6 });
   const [recB, setRecB] = useState<LandRecordKMS>({ killa: 0, kanal: 2, marla: 8, sarsahi: 5 });
 
+  // Bigha-Biswa arithmetic (Rajasthan / UP / MP / Bihar belt)
+  const [bighaA, setBighaA] = useState(1);
+  const [biswaA, setBiswaA] = useState(10);
+  const [bighaB, setBighaB] = useState(0);
+  const [biswaB, setBiswaB] = useState(15);
+
   const activeState = INDIA_STATE_STANDARDS[stateId] ?? INDIA_STATE_STANDARDS.haryana_punjab;
 
   // Dynamic conversion factors respecting Village (272.25) vs Urban/HSVP (225)
@@ -84,6 +103,16 @@ export function UnitConverterPanel({
   const karamFt = marlaStd === 272.25 ? 5.5 : 5.0; // sqrt(30.25)=5.5 ft vs sqrt(25)=5.0 ft
 
   const arithResult = computeLandArithmetic(recA, recB, arithOp, marlaStd);
+
+  const bighaTotalA = bighaA * 20 + biswaA;
+  const bighaTotalB = bighaB * 20 + biswaB;
+  const bighaRaw = arithOp === 'add' ? bighaTotalA + bighaTotalB : bighaTotalA - bighaTotalB;
+  const bighaNegative = bighaRaw < 0;
+  const bighaAbs = Math.abs(bighaRaw);
+  const bighaOut = Math.floor(bighaAbs / 20);
+  const biswaOut = bighaAbs % 20;
+  const bighaSqFt = bighaAbs * SQFT_PER_BISWA;
+  const bighaBreakdown = computeAreaBreakdown(bighaSqFt, marlaStd);
 
   const areaUnits: Array<{
     key: AreaUnitKey;
@@ -176,6 +205,90 @@ export function UnitConverterPanel({
       sqFtPerUnit: 107639.104167,
       hint: '1 हेक्टेयर = 2.471 एकड़',
     },
+    {
+      key: 'kattha',
+      labelHi: 'कठ्ठा (बिहार)',
+      labelEn: 'Kattha (Bihar)',
+      sqFtPerUnit: 1361.25,
+      hint: '1 कठ्ठा = 20 धुर = 151.25 गज़',
+    },
+    {
+      key: 'dhur',
+      labelHi: 'धुर',
+      labelEn: 'Dhur',
+      sqFtPerUnit: 68.0625,
+      hint: '1 धुर = 7.56 गज़ (1/20 कठ्ठा)',
+    },
+    {
+      key: 'guntha',
+      labelHi: 'गुंठा (MH/GJ)',
+      labelEn: 'Guntha',
+      sqFtPerUnit: 1089,
+      hint: '1 गुंठा = 121 गज़ = 2.5 डिसमिल',
+    },
+    {
+      key: 'cent',
+      labelHi: 'सेंट / डिसमिल',
+      labelEn: 'Cent / Decimal',
+      sqFtPerUnit: 435.6,
+      hint: '1 सेंट = 48.4 गज़ = 1/100 एकड़',
+    },
+    {
+      key: 'ground',
+      labelHi: 'ग्राउंड (दक्षिण भारत)',
+      labelEn: 'Ground',
+      sqFtPerUnit: 2400,
+      hint: '1 ग्राउंड = 2,400 ft²',
+    },
+    {
+      key: 'ankanam',
+      labelHi: 'अंकनम (AP/TS)',
+      labelEn: 'Ankanam',
+      sqFtPerUnit: 72,
+      hint: '1 अंकनम = 72 ft² (8 गज़)',
+    },
+    {
+      key: 'kuncham',
+      labelHi: 'कुंचम (AP/TS)',
+      labelEn: 'Kuncham',
+      sqFtPerUnit: 4356,
+      hint: '1 कुंचम = 10 सेंट = 4,356 ft²',
+    },
+    {
+      key: 'vigha',
+      labelHi: 'वीघा (गुजरात)',
+      labelEn: 'Vigha (Gujarat)',
+      sqFtPerUnit: 17424,
+      hint: '1 वीघा = 16 गुंठा = 1,936 गज़',
+    },
+    {
+      key: 'mpBigha',
+      labelHi: 'MP बीघा',
+      labelEn: 'MP Bigha',
+      sqFtPerUnit: 12000,
+      hint: '1 MP बीघा = 20 कठ्ठा = 1,333.33 गज़',
+    },
+    {
+      key: 'biharBigha',
+      labelHi: 'बिहार बीघा',
+      labelEn: 'Bihar Bigha',
+      sqFtPerUnit: 27220,
+      hint: '1 बिहार बीघा = 20 कठ्ठा = 3,024.44 गज़',
+    },
+    {
+      key: 'lessa',
+      labelHi: 'लेस्सा (असम)',
+      labelEn: 'Lessa',
+      sqFtPerUnit: 144,
+      hint: '1 लेस्सा = 144 ft² (16 गज़)',
+    },
+    {
+      key: 'chatak',
+      labelHi: 'छटाक (बंगाल)',
+      labelEn: 'Chatak',
+      sqFtPerUnit: 45,
+      hint: '1 छटाक = 5 गज़',
+    },
   ];
 
   const lengthUnits: Array<{
@@ -254,19 +367,25 @@ export function UnitConverterPanel({
     setRecB((prev) => ({ ...prev, [field]: Math.max(0, num) }));
   };
 
+  const standardSqFtKeys = new Set(areaUnits.map((u) => u.sqFtPerUnit.toFixed(4)));
+  const standardNames = new Set(areaUnits.map((u) => u.labelHi));
+  const extraStateUnits = activeState.units.filter(
+    (u) => !standardSqFtKeys.has(u.sqFt.toFixed(4)) && !standardNames.has(u.nameHi),
+  );
+
   const areaSyncKey = `${marlaStd}-${stateId}-${areaSyncRev}`;
   const lengthSyncKey = `${marlaStd}-${lengthSyncRev}`;
 
   return (
     <div className="space-y-5 w-full max-w-full overflow-hidden">
-      {/* SECTION 1: BI-DIRECTIONAL AREA CONVERTER (ALL 12 UNITS + STATE UNITS) */}
+      {/* SECTION 1: BI-DIRECTIONAL AREA CONVERTER (ALL-INDIA UNITS + STATE EXTRAS) */}
       <div className="bg-[#0f1724] border border-slate-800 rounded-xl p-3.5 sm:p-5 w-full max-w-full overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 mb-4 border-b border-slate-800">
           <div className="flex items-center gap-2 min-w-0">
             <Square className="w-4 h-4 text-emerald-400 shrink-0" />
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-bold text-slate-100">
-                क्षेत्रफल कन्वर्टर (All 12 Area Units)
+                क्षेत्रफल कन्वर्टर (All-India 24 Area Units)
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
                 किसी भी एक बॉक्स में संख्या लिखें — बाकी सभी इकाइयां 0ms में बदल जाएंगी · सक्रिय मानक:{' '}
@@ -366,8 +485,8 @@ export function UnitConverterPanel({
           })}
         </div>
 
-        {/* Regional state units only when they add something beyond the 12 standard units above */}
-        {activeState.id !== 'haryana_punjab' && (
+        {/* Regional state units only when they add something beyond the standard units above */}
+        {extraStateUnits.length > 0 && (
           <div className="mt-4 pt-4 border-t border-slate-800">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-1.5 text-xs font-bold text-amber-400">
@@ -379,7 +498,7 @@ export function UnitConverterPanel({
               </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {activeState.units.map((u) => {
+              {extraStateUnits.map((u) => {
                 const unitKey = `state-${activeState.id}-${u.id}`;
                 const computedVal = areaSqFt / u.sqFt;
                 return (
@@ -585,6 +704,153 @@ export function UnitConverterPanel({
             type="button"
             onClick={() => {
               onAreaChange(arithResult.absSqFt);
+              setAreaSyncRev((r) => r + 1);
+            }}
+            className="px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            ऊपर कन्वर्टर में भेजें
+          </button>
+        </div>
+      </div>
+
+      {/* BIGHa-BISWA LAND ARITHMETIC (Rajasthan / UP / MP / Bihar) */}
+      <div className="bg-[#0f1724] border border-slate-800 rounded-xl p-3.5 sm:p-5 w-full max-w-full overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 mb-4 border-b border-slate-800">
+          <div className="flex items-center gap-2 min-w-0">
+            <Calculator className="w-4 h-4 text-amber-400 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-slate-100">
+                बीघा-बिस्वा जोड़-घटाव कैलकुलेटर (Bigha-Biswa Add / Subtract)
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                1 पक्का बीघा = 20 बिस्वा = 27,225 ft² · राजस्थान / यूपी / एमपी / बिहार पटवारी हिसाब
+              </p>
+            </div>
+          </div>
+
+          <div className="inline-flex p-0.5 rounded-lg bg-[#070c14] border border-slate-700">
+            <button
+              type="button"
+              onClick={() => setArithOp('add')}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                arithOp === 'add' ? 'bg-emerald-500 text-slate-950' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              जोड़ें
+            </button>
+            <button
+              type="button"
+              onClick={() => setArithOp('subtract')}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                arithOp === 'subtract' ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Minus className="w-3.5 h-3.5" />
+              घटाएं
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+          <div className="bg-[#070c14] border border-slate-800 rounded-lg p-3 space-y-2">
+            <div className="text-xs font-bold text-emerald-300">पहला रकबा (Bigha-Biswa A)</div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] text-slate-400 mb-1">बीघा</label>
+                <NumericInput
+                  ariaLabel="पहला रकबा बीघा"
+                  value={bighaA}
+                  allowDecimal={false}
+                  min={0}
+                  max={100000}
+                  emitZeroOnEmpty
+                  onChangeValue={(val) => setBighaA(Math.max(0, Math.round(val)))}
+                  className="w-full px-2 py-1.5 rounded-md bg-[#0f1724] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] text-slate-400 mb-1">बिस्वा</label>
+                <NumericInput
+                  ariaLabel="पहला रकबा बिस्वा"
+                  value={biswaA}
+                  allowDecimal={false}
+                  min={0}
+                  max={100000}
+                  emitZeroOnEmpty
+                  onChangeValue={(val) => setBiswaA(Math.max(0, Math.round(val)))}
+                  className="w-full px-2 py-1.5 rounded-md bg-[#0f1724] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+            </div>
+            <div className="text-[10px] text-slate-500 font-mono">
+              = {(bighaTotalA / 20).toFixed(3)} बीघा · {bighaTotalA} बिस्वा · {(bighaTotalA * SQFT_PER_BISWA).toLocaleString('en-IN')} ft²
+            </div>
+          </div>
+
+          <div className="bg-[#070c14] border border-slate-800 rounded-lg p-3 space-y-2">
+            <div className="text-xs font-bold text-sky-300">
+              दूसरा रकबा (Bigha-Biswa B) — {arithOp === 'add' ? 'जोड़ना है (+)' : 'घटाना है (−)'}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] text-slate-400 mb-1">बीघा</label>
+                <NumericInput
+                  ariaLabel="दूसरा रकबा बीघा"
+                  value={bighaB}
+                  allowDecimal={false}
+                  min={0}
+                  max={100000}
+                  emitZeroOnEmpty
+                  onChangeValue={(val) => setBighaB(Math.max(0, Math.round(val)))}
+                  className="w-full px-2 py-1.5 rounded-md bg-[#0f1724] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-sky-400 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] text-slate-400 mb-1">बिस्वा</label>
+                <NumericInput
+                  ariaLabel="दूसरा रकबा बिस्वा"
+                  value={biswaB}
+                  allowDecimal={false}
+                  min={0}
+                  max={100000}
+                  emitZeroOnEmpty
+                  onChangeValue={(val) => setBiswaB(Math.max(0, Math.round(val)))}
+                  className="w-full px-2 py-1.5 rounded-md bg-[#0f1724] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-sky-400 focus:outline-none"
+                />
+              </div>
+            </div>
+            <div className="text-[10px] text-slate-500 font-mono">
+              = {(bighaTotalB / 20).toFixed(3)} बीघा · {bighaTotalB} बिस्वा · {(bighaTotalB * SQFT_PER_BISWA).toLocaleString('en-IN')} ft²
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-3.5 rounded-lg border border-emerald-500/40 bg-emerald-950/20 p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-emerald-300">
+              {arithOp === 'add' ? 'कुल जोड़ परिणाम (A + B):' : 'अंतर परिणाम (A − B):'}
+              {bighaNegative && <span className="ml-2 text-amber-300">(ऋणात्मक अंतर / B बड़ा है)</span>}
+            </div>
+            <div className="text-base sm:text-lg font-extrabold text-white mt-0.5 break-words">
+              {bighaNegative ? '− ' : ''}
+              {bighaOut} बीघा {formatCleanNumber(biswaOut)} बिस्वा
+              <span className="text-xs sm:text-sm font-bold text-emerald-300 ml-2">
+                ({bighaBreakdown.killaPart > 0 ? `${bighaBreakdown.killaPart} किल्ला ` : ''}
+                {bighaBreakdown.kanalPart} कनाल {formatCleanNumber(bighaBreakdown.marlaPart)} मरला)
+              </span>
+            </div>
+            <div className="text-xs font-mono tabular-nums text-slate-300 mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
+              <span>{bighaBreakdown.sqGaj.toFixed(2)} वर्ग गज़</span>
+              <span>· {Math.round(bighaSqFt).toLocaleString('en-IN')} ft²</span>
+              <span>· {bighaBreakdown.acres.toFixed(4)} एकड़</span>
+              <span>· {bighaBreakdown.puccaBigha.toFixed(3)} पक्का बीघा</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onAreaChange(bighaSqFt);
               setAreaSyncRev((r) => r + 1);
             }}
             className="px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer"

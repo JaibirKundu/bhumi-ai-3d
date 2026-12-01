@@ -111,6 +111,16 @@ export interface KhetState {
   multiCorner: MultiCornerState;
 }
 
+export type VastuDirection =
+  | 'north'
+  | 'north_east'
+  | 'east'
+  | 'south_east'
+  | 'south'
+  | 'south_west'
+  | 'west'
+  | 'north_west';
+
 export interface PlotState {
   shape: 'rect' | 'rudi';
   unit: LengthUnit;
@@ -123,6 +133,9 @@ export interface PlotState {
   west: number;
   diagonal: number; // optional exact diagonal (NW to SE)
   setbackGaliFt?: number; // optional front gali / setback deduction in feet
+  sideSetbackFt?: number; // optional side setback deduction (each side) in feet
+  roadWidthFt?: number; // adjacent road / gali width in feet (display + access planning)
+  vastuDirection?: VastuDirection; // preferred plot facing / entrance direction
   ratePerGaj: number;
   buyerType: 'female' | 'male' | 'joint';
   isUrban: boolean;

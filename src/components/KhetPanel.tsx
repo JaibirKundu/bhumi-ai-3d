@@ -14,11 +14,13 @@ import {
   buildDefaultMultiCorner,
   computeAreaBreakdown,
   computePlotCutting,
+  formatPatwariString,
   solveMultiCorner,
 } from '../utils/landMath';
 import {
   BATWARA_LAND_PRESETS,
   batwaraUnitLabelHi,
+  buildPatwariParchiText,
   batwaraUnitToFt,
   computeBatwaraPlan,
   ensureBrotherNamesLength,
@@ -35,14 +37,16 @@ import { NumericInput } from './NumericInput';
 import { DEFAULT_CHATURBHUJ, solveChaturbhuj } from '../utils/patwariMathEngine';
 import { MurabbaLockedPresets } from './MurabbaLockedPresets';
 import {
-
   AlertTriangle,
   Calculator,
+  Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   MapPin,
   RotateCcw,
   Scale,
+  Share2,
   SplitSquareHorizontal,
   Users,
 } from 'lucide-react';
@@ -216,6 +220,7 @@ export function KhetPanel({
   const [namesEditorOpen, setNamesEditorOpen] = useState(false);
   const [metaChauhaddiOpen, setMetaChauhaddiOpen] = useState(false);
   const [khalAutoSeeded, setKhalAutoSeeded] = useState(false);
+  const [reportCopied, setReportCopied] = useState(false);
 
   const setAction = (action: KhetAction) => {
     if (action === 'bantwara' && !khalAutoSeeded && khet.khalFt === 0) {
@@ -423,6 +428,29 @@ export function KhetPanel({
     batwaraPlan.netSqFt,
     marlaStd,
   );
+
+  const patwariReportText = buildPatwariParchiText(batwaraPlan, khet, marlaStd);
+
+  const handleCopyShareReport = async () => {
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(patwariReportText);
+      copied = true;
+      setReportCopied(true);
+      window.setTimeout(() => setReportCopied(false), 2400);
+    } catch {
+      // clipboard may be unavailable; fall through to native share / WhatsApp
+    }
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: 'पटवारी बंटवारा रिपोर्ट', text: patwariReportText });
+      } catch {
+        // user cancelled share
+      }
+    } else if (!copied) {
+      window.open(`https://wa.me/?text=${encodeURIComponent(patwariReportText)}`, '_blank', 'noopener');
+    }
+  };
 
   return (
     <div className="space-y-4 w-full max-w-full overflow-hidden min-w-0">    
@@ -715,6 +743,53 @@ export function KhetPanel({
               marlaStd={marlaStd}
               compassRotationDeg={compassRotationDeg}
             />
+
+            {/* Irregular 4-side + diagonal result in all Patwari land units */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="rounded-lg bg-[#070c14] border border-emerald-800/70 p-2">
+                <div className="text-[10px] text-slate-400">कनाल-मरला-सरसाही</div>
+                <div className="text-xs font-extrabold text-emerald-300 mt-0.5">
+                  {formatPatwariString(chaturbhujRes.breakdown)}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#070c14] border border-slate-800 p-2">
+                <div className="text-[10px] text-slate-400">एकड़ (Acre)</div>
+                <div className="text-xs font-extrabold text-sky-300 mt-0.5 font-mono">
+                  {chaturbhujRes.breakdown.acres.toFixed(4)}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#070c14] border border-slate-800 p-2">
+                <div className="text-[10px] text-slate-400">पक्का बीघा</div>
+                <div className="text-xs font-extrabold text-amber-300 mt-0.5 font-mono">
+                  {chaturbhujRes.breakdown.puccaBigha.toFixed(3)}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#070c14] border border-slate-800 p-2">
+                <div className="text-[10px] text-slate-400">वर्ग गज़ (Sq. Yards)</div>
+                <div className="text-xs font-extrabold text-violet-300 mt-0.5 font-mono">
+                  {chaturbhujRes.breakdown.sqGaj.toFixed(2)}
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#070c14] border border-slate-800 px-2.5 py-2 text-[11px]">
+              <div className="text-slate-400">
+                विधि: <span className="text-slate-200 font-semibold">{chaturbhujRes.methodLabelHi}</span>
+                {' · '}कच्चा बीघा: <span className="font-mono text-amber-300">{chaturbhujRes.breakdown.kachchaBigha.toFixed(3)}</span>
+                {chaturbhujRes.diagonalFt > 0 && (
+                  <> {' · '}कर्ण: <span className="font-mono text-sky-300">{formatCleanNum(chaturbhujRes.diagonalFt, 2)} ft ({formatCleanNum(chaturbhujRes.diagonalFt / karamFt, 2)} करम)</span></>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const side = Math.sqrt(Math.max(1, chaturbhujRes.sqFt));
+                  update({ lengthFt: Number(side.toFixed(2)), widthFt: Number(side.toFixed(2)), action: 'bantwara' });
+                }}
+                className="px-2.5 py-1.5 rounded-md bg-violet-500 hover:bg-violet-400 text-white text-[11px] font-extrabold cursor-pointer"
+              >
+                इस रकबे से बंटवारा शुरू करें
+              </button>
+            </div>
           </div>
         ) : khet.action !== 'multi_corner' ? (
           <div className="space-y-3.5">
@@ -1749,6 +1824,83 @@ export function KhetPanel({
                   marlaStd={marlaStd}
                   compassRotationDeg={compassRotationDeg}
                 />
+
+                {/* Gross vs net share after road + khal deduction, with exact 3D plot dimensions */}
+                <div className="rounded-xl border border-slate-800 bg-[#070c14] overflow-hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-slate-800">
+                    <span className="text-[11px] font-extrabold text-emerald-300">
+                      ग्रॉस बनाम नेट हिस्सा (रास्ता + खाल कटौती सहित)
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-400">
+                      कुल ग्रॉस {formatPatwariString(computeAreaBreakdown(batwaraPlan.grossSqFt, marlaStd))}
+                      {' · '}नेट {formatPatwariString(computeAreaBreakdown(batwaraPlan.netSqFt, marlaStd))}
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[640px] text-[11px]">
+                      <thead className="bg-[#0f1724] text-slate-400">
+                        <tr>
+                          <th className="px-2 py-1.5 text-left font-semibold">हिस्सेदार</th>
+                          <th className="px-2 py-1.5 text-left font-semibold">ग्रॉस रकबा</th>
+                          <th className="px-2 py-1.5 text-left font-semibold">रास्ता+खाल कटौती</th>
+                          <th className="px-2 py-1.5 text-left font-semibold">नेट रकबा</th>
+                          <th className="px-2 py-1.5 text-left font-semibold">3D प्लॉट नाप (करम × करम / फुट)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/80">
+                        {batwaraPlan.brothers.map((b) => {
+                          const grossShareSqFt = batwaraPlan.grossSqFt * (b.sharePct / 100);
+                          const grossShareBreak = computeAreaBreakdown(grossShareSqFt, marlaStd);
+                          const deductionSqFt = Math.max(0, grossShareSqFt - b.sqFt);
+                          const deductionBreak = computeAreaBreakdown(deductionSqFt, marlaStd);
+                          const lenKaram = b.spanXFt / karamFt;
+                          const widKaram = b.spanYFt / karamFt;
+                          return (
+                            <tr key={b.index} className="hover:bg-slate-800/30">
+                              <td className="px-2 py-1.5">
+                                <span className="inline-flex items-center gap-1.5 font-bold text-slate-100">
+                                  <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: b.colorHex }} />
+                                  {b.label}
+                                </span>
+                                <span className="ml-1 text-[10px] text-slate-500">{b.sharePct.toFixed(1)}%</span>
+                              </td>
+                              <td className="px-2 py-1.5 text-emerald-300">{formatPatwariString(grossShareBreak)}</td>
+                              <td className="px-2 py-1.5 text-amber-300">
+                                {formatPatwariString(deductionBreak)}
+                                <span className="text-[10px] text-slate-500"> ({deductionBreak.sqGaj.toFixed(1)} गज़)</span>
+                              </td>
+                              <td className="px-2 py-1.5 font-bold text-sky-300">{formatPatwariString(b.breakdown)}</td>
+                              <td className="px-2 py-1.5 font-mono text-slate-200">
+                                {formatCleanNum(lenKaram, 2)} × {formatCleanNum(widKaram, 2)} करम
+                                <span className="text-[10px] text-slate-500"> ({formatCleanNum(b.spanXFt, 1)} × {formatCleanNum(b.spanYFt, 1)} ft)</span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyShareReport}
+                    className="flex items-center justify-center gap-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 px-3 py-2.5 text-xs font-extrabold text-slate-950 cursor-pointer"
+                  >
+                    {reportCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                    {reportCopied ? '✅ रिपोर्ट कॉपी हो गई' : '📋 पटवारी बंटवारा रिपोर्ट कॉपी/शेयर करें'}
+                  </button>
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(patwariReportText)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-center gap-2 rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2.5 text-xs font-extrabold text-emerald-200"
+                  >
+                    <Share2 className="w-4 h-4" />
+                    WhatsApp पर रिपोर्ट भेजें
+                  </a>
+                </div>
               </div>
             )}
 
