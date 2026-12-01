@@ -31,7 +31,6 @@ import {
   computeAreaBreakdown,
   computeBoundaryWall,
   computeGeodesicPolygon,
-  computeMakanEstimate,
   computePlotCutting,
   computeRegistryEstimate,
   formatINR,
@@ -48,6 +47,11 @@ import {
   getKaramFeet,
   getLayoutModeLabelHi,
 } from './utils/batwaraMath';
+import {
+  DEFAULT_CHATURBHUJ,
+  computeDetailedMakanEstimate,
+  solveChaturbhuj,
+} from './utils/patwariMathEngine';
 import {
   buildWhatsAppUrl,
   hasNumbersOrDimensions,
@@ -198,11 +202,11 @@ const FOLDERS: Array<{ id: FolderId; label: string; shortLabel: string }> = [
 ];
 
 const QUICK_QUERIES = [
-  'Gujarat me 1 vigha kitne foot ka hota hai',
-  'Tamil Nadu me 1 ground kitna hota hai',
-  'Odisha me 1 acre me kitne decimal hote hain',
-  '50 foot ki lambhai hai to 1 kanal me chodai kitni hogi',
-  '1 किल्ले में 200 गज के कितने प्लॉट कटेंगे',
+  '2 किल्ला में 2 करम का रास्ता छोड़कर 4 भाइयों में बांटो',
+  'पूर्व 40 करम पश्चिम 38 करम उत्तर 36 करम दक्षिण 35 करम का रकबा बताओ',
+  '15 मरला को गज़ में बदलो',
+  '3 कनाल 14 मरला 6 सरसाही + 2 कनाल 8 मरला 5 सरसाही',
+  'Rajasthan me 1 bigha kitne gaj ka hota hai',
 ];
 
 export default function App() {
@@ -267,6 +271,7 @@ export default function App() {
       customRatios: [1, 1],
       brotherNames: ['', ''],
       killaKhasraNo: '',
+      chaturbhuj: { ...DEFAULT_CHATURBHUJ },
       multiCorner: buildDefaultMultiCorner(5),
     };
     return savedWorkspace.khet ? sanitizeKhetState({ ...base, ...savedWorkspace.khet }) : base;
@@ -284,6 +289,7 @@ export default function App() {
       east: 32,
       west: 28,
       diagonal: 0,
+      setbackGaliFt: 0,
       ratePerGaj: 18000,
       buyerType: 'female',
       isUrban: true,
@@ -303,6 +309,9 @@ export default function App() {
       coveragePct: 75,
       quality: 'medium',
       frontSetbackFt: 8,
+      rearSetbackFt: 0,
+      sideSetbackFt: 0,
+      galiDeductionFt: 0,
       hasMumty: true,
     };
     return savedWorkspace.makan ? sanitizeMakanState({ ...base, ...savedWorkspace.makan }) : base;
@@ -377,6 +386,10 @@ export default function App() {
 
   // Derived computations for 3D Stage and Solution Banner
   const mcResult = useMemo(() => solveMultiCorner(khet.multiCorner), [khet.multiCorner]);
+  const chaturbhujResult = useMemo(
+    () => solveChaturbhuj(khet.chaturbhuj, marlaStd),
+    [khet.chaturbhuj, marlaStd],
+  );
 
   const khetCutting = useMemo(
     () =>
@@ -396,34 +409,52 @@ export default function App() {
   );
 
   const plotComputedFt = useMemo(() => {
-    const lengthFt = toFeet(plot.length, plot.unit);
-    const widthFt = toFeet(plot.width, plot.unit);
-    const northFt = toFeet(plot.north, plot.unit);
-    const southFt = toFeet(plot.south, plot.unit);
-    const eastFt = toFeet(plot.east, plot.unit);
-    const westFt = toFeet(plot.west, plot.unit);
-    const diagFt = toFeet(plot.diagonal, plot.unit);
+    const karamFt = getKaramFeet(marlaStd);
+    const lengthFt = toFeet(plot.length, plot.unit, karamFt);
+    const widthFt = toFeet(plot.width, plot.unit, karamFt);
+    const northFt = toFeet(plot.north, plot.unit, karamFt);
+    const southFt = toFeet(plot.south, plot.unit, karamFt);
+    const eastFt = toFeet(plot.east, plot.unit, karamFt);
+    const westFt = toFeet(plot.west, plot.unit, karamFt);
+    const diagFt = toFeet(plot.diagonal, plot.unit, karamFt);
 
-    let sqFt = 0;
+    let grossSqFt = 0;
     let perimeterFt = 0;
+    let frontSpanFt = widthFt;
     if (plot.shape === 'rect') {
-      sqFt = lengthFt * widthFt;
+      grossSqFt = lengthFt * widthFt;
       perimeterFt = 2 * (lengthFt + widthFt);
+      frontSpanFt = widthFt;
     } else {
       perimeterFt = northFt + southFt + eastFt + westFt;
+      frontSpanFt = (northFt + southFt) / 2;
       if (diagFt > 0) {
         const t1 = heronArea(northFt, westFt, diagFt);
         const t2 = heronArea(southFt, eastFt, diagFt);
-        sqFt =
+        grossSqFt =
           t1.valid && t2.valid
             ? t1.area + t2.area
             : ((northFt + southFt) / 2) * ((eastFt + westFt) / 2);
       } else {
-        sqFt = ((northFt + southFt) / 2) * ((eastFt + westFt) / 2);
+        grossSqFt = ((northFt + southFt) / 2) * ((eastFt + westFt) / 2);
       }
     }
-    return { lengthFt, widthFt, northFt, southFt, eastFt, westFt, sqFt, perimeterFt };
-  }, [plot]);
+    const setbackGaliFt = Math.max(0, plot.setbackGaliFt ?? 0);
+    const galiDeductionSqFt = Math.min(grossSqFt, setbackGaliFt * Math.max(0, frontSpanFt));
+    const sqFt = Math.max(0, grossSqFt - galiDeductionSqFt);
+    return {
+      lengthFt,
+      widthFt,
+      northFt,
+      southFt,
+      eastFt,
+      westFt,
+      grossSqFt,
+      galiDeductionSqFt,
+      sqFt,
+      perimeterFt,
+    };
+  }, [plot, marlaStd]);
 
   // Master Solution Banner & Report Summary
   const solution: SolutionSummary = useMemo(() => {
@@ -438,6 +469,39 @@ export default function App() {
       isRegionalState ? ` · ${activeStateStd.shortLabelHi}: ${formatAreaForState(sqFt, stateId)}` : '';
 
     if (activeFolder === 'folderKhet') {
+      if (khet.action === 'chaturbhuj') {
+        const area = chaturbhujResult.breakdown;
+        const patwari = formatPatwariString(area);
+        const displayArea = isRegionalState ? formatAreaForState(area.sqFt, stateId) : patwari;
+        const modeTitle = chaturbhujResult.mode === 'triangle' ? 'त्रिभुज (3 भुजा)' : 'चतुर्भुज (4 भुजा)';
+        const headline = chaturbhujResult.valid
+          ? `${modeTitle} रकबा: ${displayArea}`
+          : 'भुजाओं की नाप जांचें';
+        const subline = chaturbhujResult.valid
+          ? `${chaturbhujResult.methodLabelHi} · ${area.sqGaj.toFixed(2)} वर्ग गज़ · ${area.acres.toFixed(4)} एकड़ · परिमाप ${formatCleanNum(chaturbhujResult.perimeterFt, 1)} फुट`
+          : chaturbhujResult.errorMessage || 'अमान्य भुजाएं';
+        const speechText = chaturbhujResult.valid
+          ? `${modeTitle} खेत का सटीक रकबा ${displayArea}, यानी ${area.sqGaj.toFixed(1)} वर्ग गज है।`
+          : 'कृपया खेत की भुजाओं की सही नाप भरें।';
+
+        return {
+          headline,
+          subline,
+          speechText,
+          area,
+          extraMetrics: [
+            { label: 'कुल एकड़', value: `${area.acres.toFixed(4)} एकड़`, accent: 'emerald' },
+            { label: 'वर्ग गज़', value: `${area.sqGaj.toFixed(2)} गज़`, accent: 'sky' },
+            {
+              label: 'परिमाप',
+              value: `${formatCleanNum(chaturbhujResult.perimeterFt, 1)} ft`,
+              accent: 'amber',
+            },
+          ],
+          shareReportText: `🧠 Bhumi-AI 3D पटवारी रिपोर्ट (${stdName})\nमोड: ${modeTitle} (${chaturbhujResult.methodLabelHi})\nउत्तर: ${formatCleanNum(chaturbhujResult.northFt, 1)} ft | दक्षिण: ${formatCleanNum(chaturbhujResult.southFt, 1)} ft | पूर्व: ${formatCleanNum(chaturbhujResult.eastFt, 1)} ft | पश्चिम: ${formatCleanNum(chaturbhujResult.westFt, 1)} ft\nकुल रकबा: ${displayArea}${regionalTag(area.sqFt)}\nएकड़: ${area.acres.toFixed(4)} | वर्ग गज़: ${area.sqGaj.toFixed(2)} | वर्ग फुट: ${Math.round(area.sqFt)}\nपरिमाप: ${formatCleanNum(chaturbhujResult.perimeterFt, 1)} फुट`,
+        };
+      }
+
       if (khet.action === 'multi_corner') {
         const area = computeAreaBreakdown(mcResult.totalSqFt, marlaStd);
         const patwari = formatPatwariString(area);
@@ -601,16 +665,20 @@ export default function App() {
     }
 
     if (activeFolder === 'folderMakan') {
-      const est = computeMakanEstimate(
+      const est = computeDetailedMakanEstimate(
         makan.plotLengthFt,
         makan.plotWidthFt,
         makan.floors,
         makan.coveragePct,
         makan.quality,
+        makan.frontSetbackFt,
+        makan.rearSetbackFt ?? 0,
+        makan.sideSetbackFt ?? 0,
+        makan.galiDeductionFt ?? 0,
       );
-      const area = computeAreaBreakdown(est.plotSqFt, marlaStd);
+      const area = computeAreaBreakdown(est.grossPlotSqFt, marlaStd);
       const headline = `${makan.floors} मंजिल मकान बजट: ${formatINR(est.totalCost)}`;
-      const subline = `कुल निर्माण ${est.totalBuiltUpSqFt.toLocaleString('en-IN')} ft² · ${est.cementBags} सीमेंट कट्टे · ${est.steelTons.toFixed(2)} टन सरिया · ${est.bricks.toLocaleString('en-IN')} ईंटें`;
+      const subline = `कुल निर्माण ${est.totalBuiltUpSqFt.toLocaleString('en-IN')} ft² (${makan.floors} × ${est.floorAreaSqFt} ft²) · ${est.cementBags} सीमेंट कट्टे · ${est.steelTons.toFixed(2)} टन सरिया · ${est.bricks.toLocaleString('en-IN')} ईंटें`;
       const speechText = `${makan.plotWidthFt} बाई ${makan.plotLengthFt} फुट प्लॉट पर ${makan.floors} मंजिल मकान का कुल निर्माण क्षेत्र ${est.totalBuiltUpSqFt} वर्ग फुट और अनुमानित खर्च ${formatINR(est.totalCost)} होगा।`;
 
       return {
@@ -623,7 +691,7 @@ export default function App() {
           { label: 'सीमेंट · सरिया', value: `${est.cementBags} बैग · ${est.steelTons.toFixed(1)}T`, accent: 'sky' },
           { label: 'कुल ईंटें', value: `${est.bricks.toLocaleString('en-IN')}`, accent: 'amber' },
         ],
-        shareReportText: `🧠 Bhumi-AI 3D मकान निर्माण रिपोर्ट\nप्लॉट: ${makan.plotWidthFt} × ${makan.plotLengthFt} फुट (${area.sqGaj.toFixed(0)} गज़)\nमंजिल: ${makan.floors} | कवर्ड एरिया: ${makan.coveragePct}%\nकुल बिल्ट-अप: ${est.totalBuiltUpSqFt} ft²\nअनुमानित खर्च: ${formatINR(est.totalCost)}\nसीमेंट: ${est.cementBags} बैग | सरिया: ${est.steelKg} kg | ईंटें: ${est.bricks} | रेत: ${est.sandCft} cft`,
+        shareReportText: `🧠 Bhumi-AI 3D मकान निर्माण रिपोर्ट\nप्लॉट: ${makan.plotWidthFt} × ${makan.plotLengthFt} फुट (${area.sqGaj.toFixed(1)} गज़)\nमंजिल: ${makan.floors} | प्रति मंजिल कवर्ड: ${est.floorAreaSqFt} ft²\nकुल बिल्ट-अप: ${est.totalBuiltUpSqFt} ft²\nअनुमानित खर्च: ${formatINR(est.totalCost)}\nसीमेंट: ${est.cementBags} बैग | सरिया: ${est.steelKg} kg | ईंटें: ${est.bricks} | रेत: ${est.sandCft} cft | बजरी: ${est.aggregateCft} cft`,
       };
     }
 
@@ -682,17 +750,28 @@ export default function App() {
       ],
       shareReportText: `🧠 Bhumi-AI 3D सैटेलाइट मैप नाप रिपोर्ट (${stdName})\nचिन्हित कोने: ${satMap.points.length}\nपटवारी रकबा: ${patwari}${regionalTag(area.sqFt)}\nएकड़: ${area.acres.toFixed(4)} | वर्ग गज़: ${area.sqGaj.toFixed(1)} | वर्ग फुट: ${Math.round(area.sqFt)}\nबाउंड्री परिमाप: ${geo.perimeterFt.toFixed(1)} फुट`,
     };
-  }, [activeFolder, batwaraPlan, converterAreaSqFt, converterLengthFt, khet, khetCutting, makan, marlaStd, mcResult, plot, plotComputedFt, satMap.points, stateId]);
+  }, [activeFolder, batwaraPlan, chaturbhujResult, converterAreaSqFt, converterLengthFt, khet, khetCutting, makan, marlaStd, mcResult, plot, plotComputedFt, satMap.points, stateId]);
 
   // Build 3D Stage configuration object (with live State Local Unit readout in HUD)
   const stage3DConfig: Stage3DConfig = useMemo(() => {
     const isRegional = isNonHaryanaRegionalState(stateId);
-    const khetSqFt = khet.action === 'multi_corner' ? mcResult.totalSqFt : khet.lengthFt * khet.widthFt;
+    const khetSqFt =
+      khet.action === 'multi_corner'
+        ? mcResult.totalSqFt
+        : khet.action === 'chaturbhuj'
+          ? chaturbhujResult.sqFt
+          : khet.lengthFt * khet.widthFt;
     let hudTitle = 'खेत 3D मोड सक्रिय';
     let hudDims = `${khet.lengthFt} ft × ${khet.widthFt} ft${isRegional ? ` · ${formatAreaForState(khetSqFt, stateId)}` : ''}`;
 
     if (activeFolder === 'folderKhet') {
-      if (khet.action === 'multi_corner') {
+      if (khet.action === 'chaturbhuj') {
+        hudTitle =
+          chaturbhujResult.mode === 'triangle'
+            ? 'त्रिभुज खेत (3 भुजा) 3D'
+            : 'चतुर्भुज खेत (4 भुजा) 3D';
+        hudDims = `परिमाप ${formatCleanNum(chaturbhujResult.perimeterFt, 1)} ft · ${chaturbhujResult.breakdown.sqGaj.toFixed(1)} गज़`;
+      } else if (khet.action === 'multi_corner') {
         hudTitle = `टेढ़ा खेत (${khet.multiCorner.corners} कोने) 3D`;
         hudDims = `परिमाप ${mcResult.perimeterFt.toFixed(0)} ft${isRegional ? ` · ${formatAreaForState(mcResult.totalSqFt, stateId)}` : ` · ${mcResult.triangles.length} त्रिकोण`}`;
       } else if (khet.action === 'bantwara') {
@@ -728,7 +807,8 @@ export default function App() {
       khet,
       plot,
       makan,
-      multiCornerPoints: mcResult.points,
+      multiCornerPoints:
+        khet.action === 'chaturbhuj' ? chaturbhujResult.points : mcResult.points,
       plotComputedFt: {
         lengthFt: plotComputedFt.lengthFt,
         widthFt: plotComputedFt.widthFt,
@@ -748,7 +828,7 @@ export default function App() {
       hudTitle,
       hudDims,
     };
-  }, [activeFolder, compassRotationDeg, khet, khetCutting, makan, marlaStd, mcResult, plot, plotComputedFt, stateId]);
+  }, [activeFolder, chaturbhujResult, compassRotationDeg, khet, khetCutting, makan, marlaStd, mcResult, plot, plotComputedFt, stateId]);
 
   // 100% OFFLINE 0ms Smart Command Execution (Zero external API/network blocking!)
   const handleRunQuery = (overrideQuery?: string, fromVoice = false) => {
@@ -909,15 +989,21 @@ export default function App() {
     }
   };
 
-  // Save current measurement to Patwari History
-  const handleSaveCurrent = () => {
+  // Save current measurement to Patwari History (with optional Killa/Khasra No. & Full Report Text)
+  const handleSaveCurrent = (killaKhasraNo?: string) => {
     const folderNames: Record<FolderId, string> = {
-      folderKhet: 'खेत नाप',
+      folderKhet:
+        khet.action === 'bantwara'
+          ? 'खेत बंटवारा'
+          : khet.action === 'chaturbhuj'
+            ? 'चतुर्भुज खेत'
+            : 'खेत नाप',
       folderPlot: 'प्लॉट/रूड़ी',
       folderMakan: 'मकान बजट',
       folderSatDocs: 'सैटेलाइट मैप',
       folderConverter: 'यूनिट कन्वर्टर',
     };
+    const resolvedKhasra = killaKhasraNo || khet.killaKhasraNo?.trim() || undefined;
     const newRec: SavedRecord = {
       id: `${Date.now()}`,
       title: folderNames[activeFolder],
@@ -933,9 +1019,11 @@ export default function App() {
       sqFt: solution.area.sqFt,
       sqGaj: solution.area.sqGaj,
       marlaStd,
+      killaKhasraNo: resolvedKhasra,
+      reportText: solution.shareReportText,
     };
-    setSavedRecords((prev) => [newRec, ...prev].slice(0, 25));
-    setQueryNotice('नाप पर्ची इतिहास (मैप/फर्द फोल्डर) में सेव हो गई।');
+    setSavedRecords((prev) => [newRec, ...prev].slice(0, 35));
+    setQueryNotice('नाप पर्ची ऑफ़लाइन सेव हो गई — "4. मैप / फर्द" टैब से प्रिंट या WhatsApp शेयर करें।');
   };
 
   // Satellite GPS Location
@@ -1056,7 +1144,7 @@ export default function App() {
               onKeyDown={(e) => {
                 if (e.key === 'Enter') handleRunQuery();
               }}
-              placeholder="पूछें: 'Rajasthan me 1 bigha kitne gaj' या '1 किल्ले में 200 गज प्लॉट'"
+              placeholder="बोलें या लिखें: '2 किल्ला में 2 करम रास्ता 4 भाई' या 'पूर्व 40 करम पश्चिम 38...'"
               className="flex-1 min-w-0 bg-transparent px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-100 placeholder:text-slate-500 focus:outline-none"
             />
             <button
@@ -1242,7 +1330,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={handleSaveCurrent}
+                    onClick={() => handleSaveCurrent()}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <BookmarkPlus className="w-3.5 h-3.5" />
@@ -1348,7 +1436,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={handleSaveCurrent}
+                    onClick={() => handleSaveCurrent()}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <BookmarkPlus className="w-3.5 h-3.5" />
@@ -1398,7 +1486,7 @@ export default function App() {
               <PlotPanel plot={plot} marlaStd={marlaStd} onChange={handlePlotChange} />
             )}
             {activeFolder === 'folderMakan' && (
-              <MakanPanel makan={makan} onChange={handleMakanChange} />
+              <MakanPanel makan={makan} marlaStd={marlaStd} onChange={handleMakanChange} />
             )}
             {activeFolder === 'folderSatDocs' && (
               <SatDocsPanel

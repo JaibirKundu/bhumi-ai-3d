@@ -7,7 +7,12 @@ export type FolderId =
   | 'folderSatDocs'
   | 'folderConverter';
 
-export type KhetAction = 'measure' | 'bantwara' | 'cut_plots' | 'multi_corner';
+export type KhetAction =
+  | 'measure'
+  | 'bantwara'
+  | 'cut_plots'
+  | 'chaturbhuj'
+  | 'multi_corner';
 
 export type LengthUnit = 'ft' | 'gaj' | 'karam' | 'm';
 
@@ -35,6 +40,16 @@ export interface AreaBreakdown {
 export interface Point2D {
   x: number;
   y: number;
+}
+
+export interface ChaturbhujState {
+  mode: 'quad' | 'triangle';
+  unit: BatwaraUnit;
+  east: number; // पूर्व
+  west: number; // पश्चिम
+  north: number; // उत्तर
+  south: number; // दक्षिण
+  diagonal: number; // optional तिरछी नाप / कर्ण (NW <-> SE)
 }
 
 export interface MultiCornerState {
@@ -92,6 +107,7 @@ export interface KhetState {
   brotherNames?: string[];
   killaKhasraNo?: string;
   chauhaddi?: BatwaraChauhaddi;
+  chaturbhuj?: ChaturbhujState;
   multiCorner: MultiCornerState;
 }
 
@@ -106,6 +122,7 @@ export interface PlotState {
   east: number;
   west: number;
   diagonal: number; // optional exact diagonal (NW to SE)
+  setbackGaliFt?: number; // optional front gali / setback deduction in feet
   ratePerGaj: number;
   buyerType: 'female' | 'male' | 'joint';
   isUrban: boolean;
@@ -121,6 +138,9 @@ export interface MakanState {
   coveragePct: number; // 55..100
   quality: HouseQuality;
   frontSetbackFt: number;
+  rearSetbackFt?: number;
+  sideSetbackFt?: number;
+  galiDeductionFt?: number;
   hasMumty: boolean;
 }
 
@@ -155,6 +175,9 @@ export interface SavedRecord {
   sqFt: number;
   sqGaj: number;
   marlaStd: MarlaStandard;
+  killaKhasraNo?: string;
+  reportText?: string;
+  autoSaved?: boolean;
 }
 
 export interface Stage3DConfig {

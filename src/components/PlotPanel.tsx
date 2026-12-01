@@ -21,39 +21,49 @@ interface PlotPanelProps {
 export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
   const update = (patch: Partial<PlotState>) => onChange({ ...plot, ...patch });
 
-  // Convert inputs to feet
-  const lenFt = toFeet(plot.length, plot.unit);
-  const widFt = toFeet(plot.width, plot.unit);
-  const nFt = toFeet(plot.north, plot.unit);
-  const sFt = toFeet(plot.south, plot.unit);
-  const eFt = toFeet(plot.east, plot.unit);
-  const wFt = toFeet(plot.west, plot.unit);
-  const dFt = toFeet(plot.diagonal, plot.unit);
+  const karamFt = getKaramFeet(marlaStd);
 
-  let sqFt = 0;
+  // Convert inputs to feet respecting active regional Karam (5.5 ft or 5.0 ft)
+  const lenFt = toFeet(plot.length, plot.unit, karamFt);
+  const widFt = toFeet(plot.width, plot.unit, karamFt);
+  const nFt = toFeet(plot.north, plot.unit, karamFt);
+  const sFt = toFeet(plot.south, plot.unit, karamFt);
+  const eFt = toFeet(plot.east, plot.unit, karamFt);
+  const wFt = toFeet(plot.west, plot.unit, karamFt);
+  const dFt = toFeet(plot.diagonal, plot.unit, karamFt);
+
+  let grossSqFt = 0;
   let perimeterFt = 0;
   let exactDiagUsed = false;
+  let frontSpanFt = widFt;
 
   if (plot.shape === 'rect') {
-    sqFt = lenFt * widFt;
+    grossSqFt = lenFt * widFt;
     perimeterFt = 2 * (lenFt + widFt);
+    frontSpanFt = widFt;
   } else {
     perimeterFt = nFt + sFt + eFt + wFt;
+    frontSpanFt = (nFt + sFt) / 2;
     if (dFt > 0) {
       const t1 = heronArea(nFt, wFt, dFt);
       const t2 = heronArea(sFt, eFt, dFt);
       if (t1.valid && t2.valid) {
-        sqFt = t1.area + t2.area;
+        grossSqFt = t1.area + t2.area;
         exactDiagUsed = true;
       } else {
-        sqFt = ((nFt + sFt) / 2) * ((eFt + wFt) / 2);
+        grossSqFt = ((nFt + sFt) / 2) * ((eFt + wFt) / 2);
       }
     } else {
-      sqFt = ((nFt + sFt) / 2) * ((eFt + wFt) / 2);
+      grossSqFt = ((nFt + sFt) / 2) * ((eFt + wFt) / 2);
     }
   }
 
-  const area = computeAreaBreakdown(sqFt, marlaStd);
+  const setbackGaliFt = Math.max(0, plot.setbackGaliFt ?? 0);
+  const galiDeductionSqFt = Math.min(grossSqFt, setbackGaliFt * Math.max(0, frontSpanFt));
+  const netSqFt = Math.max(0, grossSqFt - galiDeductionSqFt);
+
+  const grossArea = computeAreaBreakdown(grossSqFt, marlaStd);
+  const area = computeAreaBreakdown(netSqFt, marlaStd);
   const registry = computeRegistryEstimate(
     area.sqGaj,
     plot.ratePerGaj,
@@ -62,7 +72,6 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
   );
   const wall = computeBoundaryWall(perimeterFt, plot.wallHeightFt, plot.wallThicknessIn);
   const uLabel = unitLabelHi(plot.unit);
-  const karamFt = getKaramFeet(marlaStd);
 
   return (
     <div className="space-y-4 w-full max-w-full overflow-hidden min-w-0">
@@ -90,7 +99,9 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
 
         {/* Unit Selector */}
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <span className="text-xs font-semibold text-slate-400">नाप की इकाई:</span>
+          <span className="text-xs font-semibold text-slate-400">
+            नाप की इकाई (1 करम = {karamFt} ft):
+          </span>
           <div className="flex flex-wrap items-center gap-1">
             {(['ft', 'gaj', 'karam', 'm'] as LengthUnit[]).map((u) => (
               <button
@@ -113,7 +124,7 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="min-w-0 space-y-1.5">
               <label className="block text-xs font-semibold text-slate-400">
-                लंबाई / फ्रंट ({uLabel})
+                लंबाई / गहराई ({uLabel})
               </label>
               <input
                 type="number"
@@ -126,7 +137,7 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
             </div>
             <div className="min-w-0 space-y-1.5">
               <label className="block text-xs font-semibold text-slate-400">
-                चौड़ाई / गहराई ({uLabel})
+                चौड़ाई / फ्रंट ({uLabel})
               </label>
               <input
                 type="number"
@@ -216,11 +227,69 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
           </div>
         )}
 
-        <div className="mt-3 pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-slate-400">कुल क्षेत्रफल</span>
-          <span className="font-mono tabular-nums font-bold text-emerald-400">
-            {area.sqGaj.toFixed(2)} गज़ · {formatPatwariString(area)}
-          </span>
+        {/* Optional Gali / Setback Deduction */}
+        <div className="mt-3 pt-3 border-t border-slate-800 space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-semibold text-amber-300">
+              गली / सेटबैक कटौती (फुट — वैकल्पिक, 0 = कोई कटौती नहीं)
+            </label>
+            <div className="flex items-center gap-1">
+              {[0, 3, 5, 10, 15].map((presetFt) => (
+                <button
+                  key={presetFt}
+                  type="button"
+                  onClick={() => update({ setbackGaliFt: presetFt })}
+                  className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-colors cursor-pointer ${
+                    setbackGaliFt === presetFt
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'bg-[#070c14] border border-slate-700 text-slate-300 hover:border-slate-500'
+                  }`}
+                >
+                  {presetFt === 0 ? '0' : `${presetFt}ft`}
+                </button>
+              ))}
+            </div>
+          </div>
+          <input
+            type="number"
+            min={0}
+            max={60}
+            step={0.5}
+            value={setbackGaliFt}
+            onChange={(e) =>
+              update({ setbackGaliFt: Math.max(0, Math.min(60, Number(e.target.value) || 0)) })
+            }
+            className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-amber-200 focus:border-amber-400 focus:outline-none"
+          />
+          {setbackGaliFt > 0 && <MultiUnitStrip feet={setbackGaliFt} karamFt={karamFt} compact />}
+        </div>
+
+        {/* Gross / Deduction / Net Summary */}
+        <div className="mt-3 pt-3 border-t border-slate-800 space-y-1.5 text-xs">
+          {setbackGaliFt > 0 && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-slate-400">
+                <span>कुल प्लॉट रकबा (Gross)</span>
+                <span className="font-mono tabular-nums">
+                  {grossArea.sqGaj.toFixed(2)} गज़ ({Math.round(grossSqFt).toLocaleString('en-IN')} ft²)
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-amber-400">
+                <span>गली / सेटबैक कटौती ({setbackGaliFt} ft)</span>
+                <span className="font-mono tabular-nums font-bold">
+                  -{(galiDeductionSqFt / 9).toFixed(2)} गज़ ({Math.round(galiDeductionSqFt).toLocaleString('en-IN')} ft²)
+                </span>
+              </div>
+            </>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-slate-200 font-semibold">
+              {setbackGaliFt > 0 ? 'शुद्ध उपयोग योग्य प्लॉट (Net)' : 'कुल क्षेत्रफल'}
+            </span>
+            <span className="font-mono tabular-nums font-bold text-emerald-400">
+              {area.sqGaj.toFixed(2)} गज़ · {formatPatwariString(area)} ({Math.round(netSqFt).toLocaleString('en-IN')} ft²)
+            </span>
+          </div>
         </div>
       </div>
 

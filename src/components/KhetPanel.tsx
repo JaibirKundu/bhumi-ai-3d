@@ -5,6 +5,7 @@ import type {
   BatwaraLayoutMode,
   BatwaraSplitMode,
   BatwaraUnit,
+  ChaturbhujState,
   KhetAction,
   KhetState,
   MarlaStandard,
@@ -30,7 +31,9 @@ import {
   sanitizeNumericString,
 } from '../utils/batwaraMath';
 import { BatwaraMap2D } from './BatwaraMap2D';
+import { ChaturbhujMap2D } from './ChaturbhujMap2D';
 import { MultiUnitStrip } from './MultiUnitStrip';
+import { DEFAULT_CHATURBHUJ, solveChaturbhuj } from '../utils/patwariMathEngine';
 import {
   AlertTriangle,
   Calculator,
@@ -287,6 +290,11 @@ export function KhetPanel({
   const splitMode: BatwaraSplitMode = khet.batwaraSplitMode ?? 'equal';
 
   const mcResult = solveMultiCorner(khet.multiCorner);
+  const chaturbhujCfg: ChaturbhujState = khet.chaturbhuj ?? DEFAULT_CHATURBHUJ;
+  const chaturbhujRes = solveChaturbhuj(chaturbhujCfg, marlaStd);
+  const updateChaturbhuj = (patch: Partial<ChaturbhujState>) =>
+    update({ chaturbhuj: { ...chaturbhujCfg, ...patch } });
+
   const cutting = computePlotCutting(
     khet.lengthFt,
     khet.widthFt,
@@ -299,11 +307,13 @@ export function KhetPanel({
   const activeNetSqFt =
     khet.action === 'multi_corner'
       ? mcResult.totalSqFt
-      : khet.action === 'measure'
-        ? khet.lengthFt * khet.widthFt
-        : khet.action === 'bantwara'
-          ? batwaraPlan.netSqFt
-          : cutting.netSqFt;
+      : khet.action === 'chaturbhuj'
+        ? chaturbhujRes.sqFt
+        : khet.action === 'measure'
+          ? khet.lengthFt * khet.widthFt
+          : khet.action === 'bantwara'
+            ? batwaraPlan.netSqFt
+            : cutting.netSqFt;
 
   const breakdown = computeAreaBreakdown(activeNetSqFt, marlaStd);
 
@@ -464,10 +474,11 @@ export function KhetPanel({
         </div>
 
         {/* Interactive Mode Segmented Controls */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-[#070c14] rounded-lg border border-slate-800/80 mb-4">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 p-1 bg-[#070c14] rounded-lg border border-slate-800/80 mb-4">
           {(
             [
               { id: 'measure', label: 'सीधा नाप' },
+              { id: 'chaturbhuj', label: 'चतुर्भुज (4 भुजा)' },
               { id: 'bantwara', label: 'बंटवारा' },
               { id: 'cut_plots', label: 'प्लॉट कटिंग' },
               { id: 'multi_corner', label: '3–8 कोने' },
@@ -477,7 +488,7 @@ export function KhetPanel({
               key={item.id}
               type="button"
               onClick={() => setAction(item.id)}
-              className={`px-2.5 py-2 rounded-md text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2 py-2 rounded-md text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 khet.action === item.id
                   ? 'bg-emerald-500 text-slate-950'
                   : 'text-slate-300 hover:bg-slate-800/80'
@@ -488,8 +499,253 @@ export function KhetPanel({
           ))}
         </div>
 
-        {/* Standard Rectangular Inputs (Measure / Bantwara / Cut Plots) */}
-        {khet.action !== 'multi_corner' ? (
+        {/* Chaturbhuj (4-Sided Irregular Field & 3-Sided Triangle) Surveyor Mode */}
+        {khet.action === 'chaturbhuj' ? (
+          <div className="space-y-3.5 w-full max-w-full overflow-hidden">
+            {/* Shape & Unit Selector */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex p-0.5 rounded-lg bg-[#070c14] border border-slate-700/80">
+                {(
+                  [
+                    { id: 'quad', label: 'चतुर्भुज (4 भुजा)' },
+                    { id: 'triangle', label: 'त्रिभुज (3 भुजा)' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => updateChaturbhuj({ mode: m.id })}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      chaturbhujCfg.mode === m.id
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="inline-flex p-0.5 rounded-lg bg-[#070c14] border border-slate-700/80">
+                {UNIT_OPTIONS.map((u) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    onClick={() => updateChaturbhuj({ unit: u.id })}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      chaturbhujCfg.unit === u.id
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {u.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Quick Irregular Field Presets */}
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="text-slate-400 font-semibold">नमूना खेत:</span>
+              <button
+                type="button"
+                onClick={() =>
+                  updateChaturbhuj({
+                    mode: 'quad',
+                    unit: 'karam',
+                    east: 40,
+                    west: 38,
+                    north: 36,
+                    south: 35,
+                    diagonal: 0,
+                  })
+                }
+                className="px-2 py-1 rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-medium cursor-pointer"
+              >
+                टेढ़ा किल्ला (40·38·36·35 करम)
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  updateChaturbhuj({
+                    mode: 'quad',
+                    unit: 'karam',
+                    east: 40,
+                    west: 40,
+                    north: 36,
+                    south: 36,
+                    diagonal: 0,
+                  })
+                }
+                className="px-2 py-1 rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-medium cursor-pointer"
+              >
+                मानक 1 किल्ला (40×36 करम)
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  updateChaturbhuj({
+                    mode: 'triangle',
+                    unit: 'karam',
+                    north: 40,
+                    east: 36,
+                    west: 32,
+                    diagonal: 0,
+                  })
+                }
+                className="px-2 py-1 rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-medium cursor-pointer"
+              >
+                तिकोना खेत (40·36·32 करम)
+              </button>
+            </div>
+
+            {/* Cardinal Side Inputs */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="min-w-0 space-y-1.5">
+                <label className="block text-xs font-semibold text-emerald-300">
+                  {chaturbhujCfg.mode === 'triangle'
+                    ? `भुजा A / उत्तर (${batwaraUnitLabelHi(chaturbhujCfg.unit)})`
+                    : `उत्तर भुजा / North (${batwaraUnitLabelHi(chaturbhujCfg.unit)})`}
+                </label>
+                <CleanNumInput
+                  ariaLabel="उत्तर भुजा"
+                  value={chaturbhujCfg.north}
+                  min={0.5}
+                  max={50000}
+                  onChangeValue={(val) => updateChaturbhuj({ north: Math.max(0.5, val) })}
+                  className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono tabular-nums font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
+                />
+                <MultiUnitStrip feet={chaturbhujRes.northFt} karamFt={karamFt} compact />
+              </div>
+
+              {chaturbhujCfg.mode === 'quad' && (
+                <div className="min-w-0 space-y-1.5">
+                  <label className="block text-xs font-semibold text-emerald-300">
+                    दक्षिण भुजा / South ({batwaraUnitLabelHi(chaturbhujCfg.unit)})
+                  </label>
+                  <CleanNumInput
+                    ariaLabel="दक्षिण भुजा"
+                    value={chaturbhujCfg.south}
+                    min={0.5}
+                    max={50000}
+                    onChangeValue={(val) => updateChaturbhuj({ south: Math.max(0.5, val) })}
+                    className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono tabular-nums font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
+                  />
+                  <MultiUnitStrip feet={chaturbhujRes.southFt} karamFt={karamFt} compact />
+                </div>
+              )}
+
+              <div className="min-w-0 space-y-1.5">
+                <label className="block text-xs font-semibold text-sky-300">
+                  {chaturbhujCfg.mode === 'triangle'
+                    ? `भुजा B / पूर्व (${batwaraUnitLabelHi(chaturbhujCfg.unit)})`
+                    : `पूर्व भुजा / East (${batwaraUnitLabelHi(chaturbhujCfg.unit)})`}
+                </label>
+                <CleanNumInput
+                  ariaLabel="पूर्व भुजा"
+                  value={chaturbhujCfg.east}
+                  min={0.5}
+                  max={50000}
+                  onChangeValue={(val) => updateChaturbhuj({ east: Math.max(0.5, val) })}
+                  className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono tabular-nums font-bold text-slate-100 focus:border-sky-400 focus:outline-none"
+                />
+                <MultiUnitStrip feet={chaturbhujRes.eastFt} karamFt={karamFt} compact />
+              </div>
+
+              <div className="min-w-0 space-y-1.5">
+                <label className="block text-xs font-semibold text-sky-300">
+                  {chaturbhujCfg.mode === 'triangle'
+                    ? `भुजा C / पश्चिम (${batwaraUnitLabelHi(chaturbhujCfg.unit)})`
+                    : `पश्चिम भुजा / West (${batwaraUnitLabelHi(chaturbhujCfg.unit)})`}
+                </label>
+                <CleanNumInput
+                  ariaLabel="पश्चिम भुजा"
+                  value={chaturbhujCfg.west}
+                  min={0.5}
+                  max={50000}
+                  onChangeValue={(val) => updateChaturbhuj({ west: Math.max(0.5, val) })}
+                  className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono tabular-nums font-bold text-slate-100 focus:border-sky-400 focus:outline-none"
+                />
+                <MultiUnitStrip feet={chaturbhujRes.westFt} karamFt={karamFt} compact />
+              </div>
+            </div>
+
+            {/* Optional Diagonal (Karn) Input for Quad Mode */}
+            {chaturbhujCfg.mode === 'quad' && (
+              <div className="bg-[#0a101d] border border-sky-900/60 rounded-lg p-3 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <label className="text-xs font-bold text-sky-300">
+                    तिरछी नाप / कर्ण (NW↔SE, {batwaraUnitLabelHi(chaturbhujCfg.unit)}) — वैकल्पिक (0 = ब्रह्मगुप्त सूत्र)
+                  </label>
+                  {chaturbhujRes.recommendedDiagFt > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateChaturbhuj({
+                          diagonal: Number(
+                            ftToBatwaraUnit(
+                              chaturbhujRes.recommendedDiagFt,
+                              chaturbhujCfg.unit,
+                              karamFt,
+                            ).toFixed(2),
+                          ),
+                        })
+                      }
+                      className="text-[10px] font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 cursor-pointer"
+                    >
+                      अनुमानित कर्ण भरें (
+                      {formatCleanNum(
+                        ftToBatwaraUnit(
+                          chaturbhujRes.recommendedDiagFt,
+                          chaturbhujCfg.unit,
+                          karamFt,
+                        ),
+                        2,
+                      )}{' '}
+                      {batwaraUnitLabelHi(chaturbhujCfg.unit)})
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <CleanNumInput
+                    ariaLabel="तिरछी नाप या कर्ण"
+                    value={chaturbhujCfg.diagonal}
+                    min={0}
+                    max={80000}
+                    onChangeValue={(val) => updateChaturbhuj({ diagonal: Math.max(0, val) })}
+                    className="w-full px-3 py-2 rounded-lg bg-[#060a12] border border-sky-800/70 text-sm font-mono tabular-nums font-bold text-sky-100 focus:border-sky-400 focus:outline-none"
+                  />
+                  {chaturbhujCfg.diagonal > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => updateChaturbhuj({ diagonal: 0 })}
+                      className="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300 shrink-0 cursor-pointer"
+                    >
+                      ऑटो (0)
+                    </button>
+                  )}
+                </div>
+                {chaturbhujRes.diagonalFt > 0 && (
+                  <MultiUnitStrip feet={chaturbhujRes.diagonalFt} karamFt={karamFt} compact />
+                )}
+              </div>
+            )}
+
+            {chaturbhujRes.errorMessage && (
+              <div className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-950/60 border border-amber-700/80 text-xs text-amber-200">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <span>{chaturbhujRes.errorMessage}</span>
+              </div>
+            )}
+
+            {/* Scaled 2D CAD Map with Compass & Corner Angles */}
+            <ChaturbhujMap2D
+              result={chaturbhujRes}
+              karamFt={karamFt}
+              compassRotationDeg={compassRotationDeg}
+            />
+          </div>
+        ) : khet.action !== 'multi_corner' ? (
           <div className="space-y-3.5">
             {/* 1. MULTI-UNIT LENGTH & WIDTH SELECTOR (Batwara mode) */}
             {khet.action === 'bantwara' ? (

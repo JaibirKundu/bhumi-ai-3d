@@ -114,6 +114,18 @@ export function sanitizeKhetState(khet: KhetState): KhetState {
       }
     : undefined;
 
+  const chaturbhuj = khet.chaturbhuj
+    ? {
+        mode: (khet.chaturbhuj.mode === 'triangle' ? 'triangle' : 'quad') as 'quad' | 'triangle',
+        unit: validUnit(khet.chaturbhuj.unit),
+        east: safePositive(khet.chaturbhuj.east, 40, 0.5, 20_000),
+        west: safePositive(khet.chaturbhuj.west, 38, 0.5, 20_000),
+        north: safePositive(khet.chaturbhuj.north, 36, 0.5, 20_000),
+        south: safePositive(khet.chaturbhuj.south, 35, 0.5, 20_000),
+        diagonal: safeNum(khet.chaturbhuj.diagonal, 0, 0, 40_000),
+      }
+    : undefined;
+
   return {
     ...khet,
     lengthFt,
@@ -137,6 +149,7 @@ export function sanitizeKhetState(khet: KhetState): KhetState {
     brotherNames,
     killaKhasraNo,
     chauhaddi,
+    chaturbhuj,
     multiCorner: sanitizeMultiCorner(khet.multiCorner),
   };
 }
@@ -151,6 +164,7 @@ export function sanitizePlotState(plot: PlotState): PlotState {
     east: safePositive(plot.east, 32, 1, 20_000),
     west: safePositive(plot.west, 28, 1, 20_000),
     diagonal: safeNum(plot.diagonal, 0, 0, 40_000),
+    setbackGaliFt: safeNum(plot.setbackGaliFt ?? 0, 0, 0, 200),
     ratePerGaj: safeNum(plot.ratePerGaj, 18000, 0, 50_000_000),
     wallHeightFt: safeNum(plot.wallHeightFt, 6, 2, 20),
     wallThicknessIn: plot.wallThicknessIn === 4.5 ? 4.5 : 9,
@@ -165,6 +179,9 @@ export function sanitizeMakanState(makan: MakanState): MakanState {
     floors: Math.round(safeNum(makan.floors, 2, 1, 4)),
     coveragePct: Math.round(safeNum(makan.coveragePct, 75, 45, 100)),
     frontSetbackFt: safeNum(makan.frontSetbackFt, 8, 0, 40),
+    rearSetbackFt: safeNum(makan.rearSetbackFt ?? 0, 0, 0, 30),
+    sideSetbackFt: safeNum(makan.sideSetbackFt ?? 0, 0, 0, 30),
+    galiDeductionFt: safeNum(makan.galiDeductionFt ?? 0, 0, 0, 60),
   };
 }
 

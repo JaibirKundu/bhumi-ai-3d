@@ -84,3 +84,31 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #334155;
 }
+
+/* Clean Patwari Parchi Print / Save-as-PDF Output */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  body * {
+    visibility: hidden !important;
+  }
+  .patwari-print-sheet,
+  .patwari-print-sheet * {
+    visibility: visible !important;
+  }
+  .patwari-print-sheet {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

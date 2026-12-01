@@ -23,6 +23,8 @@ import {
   SQFT_PER_HECTARE,
   SQFT_PER_PUCCA_BIGHA,
 } from './landMath';
+import { computeBatwaraPlan, formatCleanNum } from './batwaraMath';
+import { computeLandArithmetic, solveChaturbhuj, type LandRecordKMS } from './patwariMathEngine';
 
 const SQFT_PER_BISWA = 1361.25;
 const SQFT_PER_BISWANSI = 68.0625;
@@ -562,6 +564,119 @@ function parseSmartQueryInner(
   const sarsahiSqFt = marlaStd / 9;
   const stdLabel = marlaStd === 272.25 ? 'गांव / पटवारी (272.25 ft²)' : 'शहरी / HSVP (225 ft²)';
 
+  // 0.5. DIRECTIONAL 4-SIDED CHATURBHUJ COMMAND
+  // e.g. "पूर्व 40 करम पश्चिम 38 करम उत्तर 36 करम दक्षिण 36 करम का रकबा बताओ"
+  const eastDirM = q.match(/(?:पूर्व|purv|purab|east)\s*[:=-]?\s*(\d+(?:\.\d+)?)\s*(करम|karam|फुट|फीट|foot|feet|ft|गज़|गज|gaj|gaz)?/);
+  const westDirM = q.match(/(?:पश्चिम|paschim|pashchim|west)\s*[:=-]?\s*(\d+(?:\.\d+)?)\s*(करम|karam|फुट|फीट|foot|feet|ft|गज़|गज|gaj|gaz)?/);
+  const northDirM = q.match(/(?:उत्तर|uttar|north)\s*[:=-]?\s*(\d+(?:\.\d+)?)\s*(करम|karam|फुट|फीट|foot|feet|ft|गज़|गज|gaj|gaz)?/);
+  const southDirM = q.match(/(?:दक्षिण|dakshin|south)\s*[:=-]?\s*(\d+(?:\.\d+)?)\s*(करम|karam|फुट|फीट|foot|feet|ft|गज़|गज|gaj|gaz)?/);
+
+  if (eastDirM && westDirM && northDirM && southDirM) {
+    const unitToken = eastDirM[2] || westDirM[2] || northDirM[2] || southDirM[2] || (/(करम|karam)/.test(q) ? 'karam' : /(गज़|गज|gaj)/.test(q) ? 'gaj' : 'ft');
+    const unit: 'ft' | 'karam' | 'gaj' = /(करम|karam)/.test(unitToken)
+      ? 'karam'
+      : /(गज़|गज|gaj|gaz)/.test(unitToken)
+        ? 'gaj'
+        : 'ft';
+    const diagDirM = q.match(/(?:कर्ण|विकर्ण|तिरछी|diagonal|karn)\s*[:=-]?\s*(\d+(?:\.\d+)?)/);
+    const chCfg = {
+      mode: 'quad' as const,
+      unit,
+      east: Number(eastDirM[1]),
+      west: Number(westDirM[1]),
+      north: Number(northDirM[1]),
+      south: Number(southDirM[1]),
+      diagonal: diagDirM ? Number(diagDirM[1]) : 0,
+    };
+    const chRes = solveChaturbhuj(chCfg, marlaStd);
+    const patwari = formatPatwariString(chRes.breakdown);
+    const uHi = unit === 'karam' ? 'करम' : unit === 'gaj' ? 'गज़' : 'फुट';
+    return {
+      folder: 'folderKhet',
+      khetPatch: {
+        action: 'chaturbhuj',
+        chaturbhuj: chCfg,
+      },
+      customMessage: `चतुर्भुज (4 भुजा) 2D/3D नक्शा तैयार: ${patwari}`,
+      instantHeadline: `चतुर्भुज रकबा: ${patwari} (${chRes.breakdown.sqGaj.toFixed(2)} वर्ग गज़)`,
+      instantBullets: [
+        `भुजाएं (${uHi}): पूर्व ${chCfg.east}, पश्चिम ${chCfg.west}, उत्तर ${chCfg.north}, दक्षिण ${chCfg.south}`,
+        `विधि: ${chRes.methodLabelHi} · कुल क्षेत्रफल: ${Math.round(chRes.sqFt).toLocaleString('en-IN')} ft² (${chRes.breakdown.acres.toFixed(4)} एकड़)`,
+        `परिमाप (बाउंड्री): ${formatCleanNum(chRes.perimeterFt, 1)} फुट (${formatCleanNum(chRes.perimeterFt / karamFt, 2)} करम) — 2D CAD व 3D नक्शा अपडेट हो गया है।`,
+      ],
+      speechText: `पूर्व ${chCfg.east}, पश्चिम ${chCfg.west}, उत्तर ${chCfg.north} और दक्षिण ${chCfg.south} ${uHi} वाले चतुर्भुज खेत का सटीक रकबा ${patwari}, यानी ${chRes.breakdown.sqGaj.toFixed(1)} वर्ग गज है।`,
+    };
+  }
+
+  // 0.6. KANAL-MARLA-SARSAHI ADD / SUBTRACT ARITHMETIC
+  // e.g. "3 कनाल 14 मरला 6 सरसाही + 2 कनाल 8 मरला 5 सरसाही"
+  const kmsSplitMatch = q.match(/^(.+?)\s*(\+|\-|जोड़|जोड़ें|plus|घटा|घटाएं|minus)\s*(.+)$/);
+  if (
+    kmsSplitMatch &&
+    /(कनाल|kanal|मरला|मरले|marla|सरसाही|sarsahi)/.test(kmsSplitMatch[1]) &&
+    /(कनाल|kanal|मरला|मरले|marla|सरसाही|sarsahi)/.test(kmsSplitMatch[3])
+  ) {
+    const parseKmsSide = (seg: string): LandRecordKMS => ({
+      killa: Number(seg.match(/(\d+(?:\.\d+)?)\s*(किल्ला|किल्ले|एकड़|killa|acre)/)?.[1] || 0),
+      kanal: Number(seg.match(/(\d+(?:\.\d+)?)\s*(कनाल|kanal)/)?.[1] || 0),
+      marla: Number(seg.match(/(\d+(?:\.\d+)?)\s*(मरला|मरले|marla)/)?.[1] || 0),
+      sarsahi: Number(seg.match(/(\d+(?:\.\d+)?)\s*(सरसाही|sarsahi)/)?.[1] || 0),
+    });
+    const op: 'add' | 'subtract' = /(\-|घटा|minus)/.test(kmsSplitMatch[2]) ? 'subtract' : 'add';
+    const recA = parseKmsSide(kmsSplitMatch[1]);
+    const recB = parseKmsSide(kmsSplitMatch[3]);
+    const arith = computeLandArithmetic(recA, recB, op, marlaStd);
+    const signStr = arith.isNegative ? '− ' : '';
+    return {
+      folder: 'folderConverter',
+      converterAreaSqFt: arith.absSqFt,
+      customMessage: `पटवारी जोड़-घटाव: ${signStr}${arith.kanalMarlaSarsahiOnly}`,
+      instantHeadline: `परिणाम: ${signStr}${arith.kanalMarlaSarsahiOnly} (${(arith.absSqFt / 9).toFixed(2)} वर्ग गज़)`,
+      instantBullets: [
+        `पटवारी हिसाब (${stdLabel}): ${signStr}${arith.patwariLabel}`,
+        `कुल वर्ग फुट: ${Math.round(arith.absSqFt).toLocaleString('en-IN')} ft² · एकड़: ${arith.breakdown.acres.toFixed(4)} · पक्का बीघा: ${arith.breakdown.puccaBigha.toFixed(3)}`,
+        `9 सरसाही = 1 मरला और 20 मरला = 1 कनाल के सटीक कैरी-ओवर नियम से गणना की गई है।`,
+      ],
+      speechText: `जमीन के हिसाब का सटीक उत्तर ${arith.kanalMarlaSarsahiOnly}, यानी ${(arith.absSqFt / 9).toFixed(1)} वर्ग गज है।`,
+    };
+  }
+
+  // 0.7. FRACTIONAL KILLA SHORTCUTS (when NOT a Batwara/Plot-Cutting query)
+  const isBatwaraIntent = /(बंटवारा|बटवारा|बांटो|बाँटो|bantwara|batwara|banto|भाई|भाइयों|bhai|हिस्से|हिससे|hisse|share)/.test(q);
+  const isPlotIntent = /(प्लॉट|प्लाट|plot|plots|colony|कॉलोनी)/.test(q);
+  if (!isBatwaraIntent && !isPlotIntent && /(किल्ला|किल्ले|एकड़|killa|acre)/.test(q)) {
+    const fracPresets: Array<{ rx: RegExp; label: string; lKaram: number; wKaram: number }> = [
+      { rx: /(पौना|pauna|3\/4)/, label: 'पौना किल्ला (6 कनाल)', lKaram: 30, wKaram: 36 },
+      { rx: /(आधा|aadha|adha|1\/2)/, label: 'आधा किल्ला (4 कनाल)', lKaram: 20, wKaram: 36 },
+      { rx: /(सवा|sawa|sava)/, label: 'सवा किल्ला (10 कनाल)', lKaram: 50, wKaram: 36 },
+      { rx: /(डेढ़|डेढ|dedh)/, label: 'डेढ़ किल्ला (12 कनाल)', lKaram: 60, wKaram: 36 },
+      { rx: /(ढाई|dhai)/, label: 'ढाई किल्ला (20 कनाल)', lKaram: 100, wKaram: 36 },
+    ];
+    const matchedFrac = fracPresets.find((p) => p.rx.test(q));
+    if (matchedFrac) {
+      const lengthFt = Number((matchedFrac.lKaram * karamFt).toFixed(2));
+      const widthFt = Number((matchedFrac.wKaram * karamFt).toFixed(2));
+      const sqFt = lengthFt * widthFt;
+      const area = computeAreaBreakdown(sqFt, marlaStd);
+      const patwari = formatPatwariString(area);
+      return {
+        folder: 'folderKhet',
+        khetPatch: {
+          action: 'measure',
+          lengthFt,
+          widthFt,
+        },
+        customMessage: `${matchedFrac.label} 3D खेत लोड किया गया (${lengthFt} × ${widthFt} ft)।`,
+        instantHeadline: `${matchedFrac.label} = ${area.sqGaj.toLocaleString('en-IN', { maximumFractionDigits: 1 })} वर्ग गज़ (${Math.round(sqFt).toLocaleString('en-IN')} ft²)`,
+        instantBullets: [
+          `मानक आकार: ${lengthFt} × ${widthFt} फुट (${matchedFrac.lKaram} × ${matchedFrac.wKaram} करम)`,
+          `पटवारी रकबा: ${patwari} · ${area.acres.toFixed(2)} एकड़ · ${area.puccaBigha.toFixed(2)} पक्का बीघा`,
+        ],
+        speechText: `${matchedFrac.label} बराबर ${area.sqGaj.toFixed(0)} वर्ग गज, यानी ${lengthFt} बाई ${widthFt} फुट होता है।`,
+      };
+    }
+  }
+
   // 1. MULTI-CORNER FIELD QUERY (e.g. "5 कोने का खेत" / "6 corner khet")
   const cornerMatch = q.match(/([3-8])\s*(कोने|कोना|कोनों|corner|corners|sides|भुजा|भुजाएं)/);
   if (cornerMatch) {
@@ -717,27 +832,28 @@ function parseSmartQueryInner(
   }
 
   // 4. BANTWARA / BROTHER SHARE DIVISION
-  if (/(बंटवारा|बटवारा|bantwara|batwara|भाई|bhai|हिस्से|हिससे|hisse|share)/.test(q)) {
-    const shareMatch = q.match(/(\d+)\s*(भाई|भाइयों|bhai|हिस्से|हिस्सा|hisse|share|shares|brother)/);
+  // e.g. "2 किल्ला में 2 करम का रास्ता छोड़कर 4 भाइयों में बांटो"
+  if (/(बंटवारा|बटवारा|बांटो|बाँटो|bantwara|batwara|banto|भाई|भाइयों|bhai|हिस्से|हिससे|hisse|share)/.test(q)) {
+    const shareMatch = q.match(/(\d+)\s*(भाई|भाइयों|भाइयो|bhai|हिस्से|हिस्सा|hisse|share|shares|brother)/);
     const roadMatch = q.match(
-      /(\d+(?:\.\d+)?)\s*(करम|karam|गज़|गज|gaj|gaz|फुट|foot|ft)?\s*(रास्ता|गली|road|rasta|gali)/,
+      /(\d+(?:\.\d+)?)\s*(करम|karam|गज़|गज|gaj|gaz|फुट|फीट|foot|feet|ft)?\s*(?:का|की|के|ka|ki|ke)?\s*(रास्ता|गली|road|rasta|gali)/,
     );
     const khalMatch = q.match(
-      /(\d+(?:\.\d+)?)\s*(करम|karam|गज़|गज|gaj|gaz|फुट|foot|ft)?\s*(खाल|khal)/,
+      /(\d+(?:\.\d+)?)\s*(करम|karam|गज़|गज|gaj|gaz|फुट|फीट|foot|feet|ft)?\s*(?:का|की|के|ka|ki|ke)?\s*(खाल|khal)/,
     );
     const dimMatch = q.match(/(\d+(?:\.\d+)?)\s*(?:x|\*|by|गुणा|बाई)\s*(\d+(?:\.\d+)?)/);
 
     const shares = shareMatch ? Math.max(2, Math.min(50, Number(shareMatch[1]))) : 2;
     const roadUnitRaw = roadMatch?.[2] ?? 'ft';
-    const roadUnit = /(करम|karam)/.test(roadUnitRaw)
+    const roadUnit: 'karam' | 'gaj' | 'ft' = /(करम|karam)/.test(roadUnitRaw)
       ? 'karam'
       : /(गज़|गज|gaj|gaz)/.test(roadUnitRaw)
         ? 'gaj'
         : 'ft';
-    const roadFt = roadMatch ? linearToFeet(Number(roadMatch[1]), roadUnitRaw, karamFt) : 20;
+    const roadFt = roadMatch ? linearToFeet(Number(roadMatch[1]), roadUnitRaw, karamFt) : 11;
 
-    const khalUnitRaw = khalMatch?.[2] ?? 'ft';
-    const khalUnit = /(करम|karam)/.test(khalUnitRaw)
+    const khalUnitRaw = khalMatch?.[2] ?? 'karam';
+    const khalUnit: 'karam' | 'gaj' | 'ft' = /(करम|karam)/.test(khalUnitRaw)
       ? 'karam'
       : /(गज़|गज|gaj|gaz)/.test(khalUnitRaw)
         ? 'gaj'
@@ -749,16 +865,52 @@ function parseSmartQueryInner(
     if (dimMatch) {
       lengthFt = Number(dimMatch[1]);
       widthFt = Number(dimMatch[2]);
+    } else if (/(पौना|pauna)/.test(q) && /(किल्ला|किल्ले|एकड़|killa|acre)/.test(q)) {
+      lengthFt = Number((30 * karamFt).toFixed(2));
+      widthFt = Number((36 * karamFt).toFixed(2));
+    } else if (/(आधा|aadha|adha)/.test(q) && /(किल्ला|किल्ले|एकड़|killa|acre)/.test(q)) {
+      lengthFt = Number((20 * karamFt).toFixed(2));
+      widthFt = Number((36 * karamFt).toFixed(2));
+    } else if (/(सवा|sawa|sava)/.test(q) && /(किल्ला|किल्ले|एकड़|killa|acre)/.test(q)) {
+      lengthFt = Number((50 * karamFt).toFixed(2));
+      widthFt = Number((36 * karamFt).toFixed(2));
+    } else if (/(डेढ़|डेढ|dedh)/.test(q) && /(किल्ला|किल्ले|एकड़|killa|acre)/.test(q)) {
+      lengthFt = Number((60 * karamFt).toFixed(2));
+      widthFt = Number((36 * karamFt).toFixed(2));
     } else {
       const areaM = extractTargetArea(q, marlaStd, stateId);
       if (areaM && areaM.sqFt > 0) {
-        widthFt = 198;
-        lengthFt = Math.round((areaM.sqFt / widthFt) * 10) / 10;
+        widthFt = Number((36 * karamFt).toFixed(2));
+        lengthFt = Number((areaM.sqFt / widthFt).toFixed(2));
       }
     }
 
-    const cut = computePlotCutting(lengthFt, widthFt, roadFt, khalFt, 200);
-    const shareArea = computeAreaBreakdown(cut.netSqFt / shares, marlaStd);
+    const batwaraLayoutMode = shares >= 3 ? ('center_spine' as const) : ('front_parallel' as const);
+    const batwaraCutDir = shares >= 3 ? ('center_road' as const) : ('deduct_width' as const);
+
+    const previewKhet: KhetState = {
+      lengthFt,
+      widthFt,
+      action: 'bantwara',
+      roadFt,
+      khalFt,
+      plotGaj: 200,
+      shares,
+      dimUnit: 'ft',
+      roadUnit,
+      khalUnit,
+      sideRoadEnabled: false,
+      sideRoadFt: 11,
+      sideRoadUnit: 'karam',
+      batwaraCutDir,
+      batwaraLayoutMode,
+      khalPosition: 'parallel_with_road',
+      batwaraSplitMode: 'equal',
+      multiCorner: buildDefaultMultiCorner(5),
+    };
+    const plan = computeBatwaraPlan(previewKhet, marlaStd);
+    const firstB = plan.brothers[0];
+    const shareArea = firstB?.breakdown ?? computeAreaBreakdown(plan.netSqFt / shares, marlaStd);
 
     return {
       folder: 'folderKhet',
@@ -771,15 +923,19 @@ function parseSmartQueryInner(
         roadUnit,
         khalUnit,
         shares,
+        batwaraLayoutMode,
+        batwaraCutDir,
+        khalPosition: 'parallel_with_road',
         batwaraSplitMode: 'equal',
       },
-      customMessage: `${shares} हिस्सों में 3D बंटवारा तैयार (${roadFt.toFixed(1)} ft रास्ता घटाकर)।`,
+      customMessage: `${shares} भाइयों का स्मार्ट पंचायत बंटवारा तैयार (${formatCleanNum(roadFt, 1)} ft रास्ता घटाकर)।`,
       instantHeadline: `${shares} भाइयों का बंटवारा: प्रति हिस्सा ${formatPatwariString(shareArea)}`,
       instantBullets: [
-        `खेत साइज: ${lengthFt} × ${widthFt} फुट · रास्ता: ${roadFt.toFixed(1)} फुट · खाल: ${khalFt.toFixed(1)} फुट`,
-        `रास्ता + खाल में गया रकबा: ${((cut.roadSqFt + cut.khalSqFt) / 9).toFixed(1)} वर्ग गज़`,
-        `प्रत्येक हिस्सेदार को मिलेगा: ${shareArea.sqGaj.toFixed(1)} वर्ग गज़ (${Math.round(shareArea.sqFt).toLocaleString('en-IN')} ft²) — 2D और 3D नक्शे में अलग-अलग रंगों में दिखाया गया है।`,
+        `खेत साइज: ${formatCleanNum(lengthFt, 1)} × ${formatCleanNum(widthFt, 1)} फुट · रास्ता: ${formatCleanNum(roadFt, 1)} फुट (${formatCleanNum(roadFt / karamFt, 2)} करम) · खाल: ${formatCleanNum(khalFt, 1)} फुट`,
+        `रास्ता + खाल कटौती: ${(plan.totalDeductionSqFt / 9).toFixed(2)} वर्ग गज़ · कुल शुद्ध रकबा: ${(plan.netSqFt / 9).toFixed(2)} वर्ग गज़`,
+        `प्रत्येक भाई को मिलेगा: ${shareArea.sqGaj.toFixed(2)} वर्ग गज़ (${Math.round(shareArea.sqFt).toLocaleString('en-IN')} ft²) — सभी भाइयों को सीधा रास्ता मिलेगा।`,
       ],
+      speechText: `${formatCleanNum(roadFt, 1)} फुट रास्ता छोड़कर ${shares} भाइयों में हर हिस्से को ${formatPatwariString(shareArea)}, यानी ${shareArea.sqGaj.toFixed(1)} वर्ग गज जमीन मिलेगी।`,
     };
   }
 
@@ -964,8 +1120,9 @@ function parseSmartQueryInner(
       instantBullets: [
         `पटवारी हिसाब (${stdLabel}): ${patwari} (कुल ${area.marlasTotal.toFixed(2)} मरला · ${sarsahiCount.toFixed(1)} सरसाही)`,
         `एकड़/किल्ला: ${area.acres.toFixed(4)} · कनाल: ${area.kanalsTotal.toFixed(3)} · पक्का बीघा: ${area.puccaBigha.toFixed(3)} · हेक्टेयर: ${area.hectare.toFixed(5)}`,
-        `सभी 9 क्षेत्रफल बॉक्स "5. यूनिट कन्वर्टर" टैब में तुरंत अपडेट कर दिए गए हैं।`,
+        `सभी 12 क्षेत्रफल बॉक्स "5. यूनिट कन्वर्टर" टैब में तुरंत अपडेट कर दिए गए हैं।`,
       ],
+      speechText: `${pureArea.label} बराबर ${area.sqGaj.toFixed(2)} वर्ग गज, यानी ${Math.round(area.sqFt)} वर्ग फुट होता है।`,
     };
   }
 

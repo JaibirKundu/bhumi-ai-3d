@@ -499,7 +499,10 @@ function buildSceneContent(root: THREE.Group, config: Stage3DConfig, textures: T
   const MAX_SPAN = 26;
 
   if (folder === 'folderKhet' || folder === 'folderSatDocs') {
-    if (khet.action === 'multi_corner' && multiCornerPoints.length >= 3) {
+    if (
+      (khet.action === 'multi_corner' || khet.action === 'chaturbhuj') &&
+      multiCornerPoints.length >= 3
+    ) {
       let maxAbs = 1;
       for (const p of multiCornerPoints) {
         maxAbs = Math.max(maxAbs, Math.abs(p.x), Math.abs(p.y));

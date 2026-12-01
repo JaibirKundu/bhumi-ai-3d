@@ -15,13 +15,13 @@ export const SQFT_PER_HECTARE = 107639.104;
 export const SQFT_PER_PUCCA_BIGHA = 27225; // 5 Kanal (Haryana/Punjab standard)
 export const SQFT_PER_KACHCHA_BIGHA = 9075; // 1/3 Pucca Bigha
 
-export function toFeet(value: number, unit: LengthUnit): number {
+export function toFeet(value: number, unit: LengthUnit, karamFt = 5.5): number {
   const safe = Number.isFinite(value) && value > 0 ? value : 0;
   switch (unit) {
     case 'gaj':
       return safe * 3;
     case 'karam':
-      return safe * 5.5;
+      return safe * karamFt;
     case 'm':
       return safe * 3.28084;
     case 'ft':

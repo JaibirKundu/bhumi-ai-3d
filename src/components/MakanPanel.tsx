@@ -1,21 +1,32 @@
-import type { HouseQuality, MakanState } from '../types/bhumi';
-import { computeMakanEstimate, formatINR } from '../utils/landMath';
+import type { HouseQuality, MakanState, MarlaStandard } from '../types/bhumi';
+import { formatINR } from '../utils/landMath';
+import { computeDetailedMakanEstimate, getKaramFeet } from '../utils/patwariMathEngine';
 import { MultiUnitStrip } from './MultiUnitStrip';
 
 interface MakanPanelProps {
   makan: MakanState;
+  marlaStd?: MarlaStandard;
   onChange: (next: MakanState) => void;
 }
 
-export function MakanPanel({ makan, onChange }: MakanPanelProps) {
+export function MakanPanel({ makan, marlaStd = 272.25, onChange }: MakanPanelProps) {
   const update = (patch: Partial<MakanState>) => onChange({ ...makan, ...patch });
+  const karamFt = getKaramFeet(marlaStd);
 
-  const est = computeMakanEstimate(
+  const rearSetbackFt = makan.rearSetbackFt ?? 0;
+  const sideSetbackFt = makan.sideSetbackFt ?? 0;
+  const galiDeductionFt = makan.galiDeductionFt ?? 0;
+
+  const est = computeDetailedMakanEstimate(
     makan.plotLengthFt,
     makan.plotWidthFt,
     makan.floors,
     makan.coveragePct,
     makan.quality,
+    makan.frontSetbackFt,
+    rearSetbackFt,
+    sideSetbackFt,
+    galiDeductionFt,
   );
 
   return (
@@ -24,8 +35,8 @@ export function MakanPanel({ makan, onChange }: MakanPanelProps) {
       <div className="bg-[#0f1724] border border-slate-800 rounded-xl p-3 sm:p-4 w-full max-w-full overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-800">
           <h2 className="text-sm font-bold text-sky-400">3D मकान नक्शा व निर्माण बजट</h2>
-          <span className="text-[11px] font-mono text-slate-400">
-            {(est.plotSqFt / 9).toFixed(0)} गज़ प्लॉट
+          <span className="text-[11px] font-mono tabular-nums text-slate-400">
+            {(est.grossPlotSqFt / 9).toFixed(1)} गज़ प्लॉट · शुद्ध {est.floorAreaSqFt} ft²/मंजिल
           </span>
         </div>
 
@@ -42,7 +53,7 @@ export function MakanPanel({ makan, onChange }: MakanPanelProps) {
               onChange={(e) => update({ plotLengthFt: Math.max(15, Number(e.target.value)) })}
               className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
             />
-            <MultiUnitStrip feet={makan.plotLengthFt} karamFt={5.5} compact />
+            <MultiUnitStrip feet={makan.plotLengthFt} karamFt={karamFt} compact />
           </div>
           <div className="min-w-0 space-y-1.5">
             <label className="block text-xs font-semibold text-slate-400">
@@ -56,7 +67,7 @@ export function MakanPanel({ makan, onChange }: MakanPanelProps) {
               onChange={(e) => update({ plotWidthFt: Math.max(12, Number(e.target.value)) })}
               className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
             />
-            <MultiUnitStrip feet={makan.plotWidthFt} karamFt={5.5} compact />
+            <MultiUnitStrip feet={makan.plotWidthFt} karamFt={karamFt} compact />
           </div>
         </div>
 
@@ -83,11 +94,11 @@ export function MakanPanel({ makan, onChange }: MakanPanelProps) {
           </div>
         </div>
 
-        {/* Coverage & Setback Sliders */}
-        <div className="grid grid-cols-2 gap-3 mb-3">
-          <div>
+        {/* Coverage, Setbacks & Gali Deduction */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3 pt-2 border-t border-slate-800/80">
+          <div className="min-w-0">
             <div className="flex justify-between text-xs mb-1">
-              <span className="text-slate-400 font-semibold">कवर्ड एरिया</span>
+              <span className="text-slate-400 font-semibold">अधिकतम कवर्ड एरिया</span>
               <span className="font-mono font-bold text-emerald-400">{makan.coveragePct}%</span>
             </div>
             <input
@@ -100,7 +111,7 @@ export function MakanPanel({ makan, onChange }: MakanPanelProps) {
               className="w-full accent-emerald-500 cursor-pointer"
             />
           </div>
-          <div>
+          <div className="min-w-0 space-y-1">
             <div className="flex justify-between text-xs mb-1">
               <span className="text-slate-400 font-semibold">फ्रंट आंगन (सेटबैक)</span>
               <span className="font-mono font-bold text-sky-400">{makan.frontSetbackFt} ft</span>
@@ -114,6 +125,69 @@ export function MakanPanel({ makan, onChange }: MakanPanelProps) {
               onChange={(e) => update({ frontSetbackFt: Number(e.target.value) })}
               className="w-full accent-sky-500 cursor-pointer"
             />
+            {makan.frontSetbackFt > 0 && (
+              <MultiUnitStrip feet={makan.frontSetbackFt} karamFt={karamFt} compact />
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-3">
+          <div className="min-w-0 space-y-1">
+            <label className="block text-[11px] font-semibold text-amber-300">
+              गली कटौती (फुट)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={25}
+              step={0.5}
+              value={galiDeductionFt}
+              onChange={(e) =>
+                update({ galiDeductionFt: Math.max(0, Math.min(25, Number(e.target.value) || 0)) })
+              }
+              className="w-full px-2.5 py-1.5 rounded-lg bg-[#070c14] border border-slate-700 text-xs font-mono font-bold text-amber-200 focus:border-amber-400 focus:outline-none"
+            />
+            {galiDeductionFt > 0 && (
+              <MultiUnitStrip feet={galiDeductionFt} karamFt={karamFt} compact />
+            )}
+          </div>
+          <div className="min-w-0 space-y-1">
+            <label className="block text-[11px] font-semibold text-slate-400">
+              पीछे सेटबैक (फुट)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={15}
+              step={0.5}
+              value={rearSetbackFt}
+              onChange={(e) =>
+                update({ rearSetbackFt: Math.max(0, Math.min(15, Number(e.target.value) || 0)) })
+              }
+              className="w-full px-2.5 py-1.5 rounded-lg bg-[#070c14] border border-slate-700 text-xs font-mono font-bold text-slate-100 focus:border-sky-400 focus:outline-none"
+            />
+            {rearSetbackFt > 0 && (
+              <MultiUnitStrip feet={rearSetbackFt} karamFt={karamFt} compact />
+            )}
+          </div>
+          <div className="min-w-0 space-y-1">
+            <label className="block text-[11px] font-semibold text-slate-400">
+              साइड सेटबैक (फुट)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={15}
+              step={0.5}
+              value={sideSetbackFt}
+              onChange={(e) =>
+                update({ sideSetbackFt: Math.max(0, Math.min(15, Number(e.target.value) || 0)) })
+              }
+              className="w-full px-2.5 py-1.5 rounded-lg bg-[#070c14] border border-slate-700 text-xs font-mono font-bold text-slate-100 focus:border-sky-400 focus:outline-none"
+            />
+            {sideSetbackFt > 0 && (
+              <MultiUnitStrip feet={sideSetbackFt} karamFt={karamFt} compact />
+            )}
           </div>
         </div>
 
@@ -158,8 +232,64 @@ export function MakanPanel({ makan, onChange }: MakanPanelProps) {
         </label>
       </div>
 
+      {/* Floor-wise Covered Area Breakdown */}
+      <div className="bg-[#0f1724] border border-slate-800 rounded-xl p-3 sm:p-4 w-full max-w-full overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2 border-b border-slate-800">
+          <h3 className="text-xs font-bold text-emerald-400">
+            मंजिल-वार कवर्ड एरिया तालिका (Floor-wise Breakdown)
+          </h3>
+          <span className="text-[11px] font-mono tabular-nums text-slate-400">
+            खुला / सेटबैक: {est.setbackOpenSqFt.toLocaleString('en-IN')} ft²
+            {est.galiDeductionSqFt > 0
+              ? ` · गली कटौती: ${Math.round(est.galiDeductionSqFt)} ft²`
+              : ''}
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="text-[11px] text-slate-400 border-b border-slate-800">
+                <th className="py-1.5 text-left font-semibold">मंजिल</th>
+                <th className="py-1.5 text-right font-semibold">कवर्ड (ft²)</th>
+                <th className="py-1.5 text-right font-semibold">वर्ग गज़</th>
+                <th className="py-1.5 text-right font-semibold">लागत</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/70">
+              {est.floorRows.map((row) => (
+                <tr key={row.floorIndex}>
+                  <td className="py-1.5 text-slate-200 font-medium">{row.labelHi}</td>
+                  <td className="py-1.5 text-right font-mono tabular-nums text-slate-100">
+                    {row.coveredSqFt.toLocaleString('en-IN')}
+                  </td>
+                  <td className="py-1.5 text-right font-mono tabular-nums text-sky-300">
+                    {row.coveredGaj.toFixed(1)}
+                  </td>
+                  <td className="py-1.5 text-right font-mono tabular-nums font-bold text-emerald-400">
+                    {formatINR(row.estimatedCost)}
+                  </td>
+                </tr>
+              ))}
+              <tr className="bg-[#070c14]/70 font-bold">
+                <td className="py-2 text-slate-100">कुल ({makan.floors} मंजिल)</td>
+                <td className="py-2 text-right font-mono tabular-nums text-white">
+                  {est.totalBuiltUpSqFt.toLocaleString('en-IN')} ft²
+                </td>
+                <td className="py-2 text-right font-mono tabular-nums text-sky-300">
+                  {(est.totalBuiltUpSqFt / 9).toFixed(1)} गज़
+                </td>
+                <td className="py-2 text-right font-mono tabular-nums text-emerald-400">
+                  {formatINR(est.totalCost)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       {/* Civil Engineering Material & Cost Table */}
-      <div className="bg-[#0f1724] border border-slate-800 rounded-xl p-4">
+      <div className="bg-[#0f1724] border border-slate-800 rounded-xl p-3 sm:p-4 w-full max-w-full overflow-hidden">
         <div className="flex items-center justify-between pb-2.5 mb-2 border-b border-slate-800">
           <h3 className="text-xs font-bold text-amber-400">मकान निर्माण सामग्री व बजट विवरण</h3>
           <span className="text-xs font-mono tabular-nums font-bold text-emerald-400">
