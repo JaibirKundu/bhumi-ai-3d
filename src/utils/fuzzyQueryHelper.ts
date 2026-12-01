@@ -1,5 +1,5 @@
 import type { IndiaStateId } from './indiaStandards';
-import { INDIA_STATE_STANDARDS, formatAreaForState } from './indiaStandards';
+import { INDIA_STATE_STANDARDS } from './indiaStandards';
 
 const WORD_FIXES: Array<[RegExp, string]> = [
   [/\b(?:matla|marke|marle|marlas)\b/gi, 'marla'],
@@ -11,7 +11,6 @@ const WORD_FIXES: Array<[RegExp, string]> = [
 export function correctFuzzyLandQuery(query: string): string {
   let corrected = query.trim();
   for (const [pattern, replacement] of WORD_FIXES) corrected = corrected.replace(pattern, replacement);
-  // Convert transliterated "ek" / spoken "i" only where a land-unit phrase follows.
   corrected = corrected.replace(/\b(?:ek|i)\s+(?=(?:killa|kanal|marla|acre|bigha)\b)/gi, '1 ');
   corrected = corrected.replace(/\b(?:ek|i)\b(?=\s*(?:killa|kanal|marla|acre|bigha)\b)/gi, '1');
   return corrected.replace(/\s+/g, ' ').trim();
@@ -24,7 +23,6 @@ const STATE_MATCHES: Array<[RegExp, IndiaStateId]> = [
   [/\b(?:madhya pradesh|chhattisgarh)\b|मध्य प्रदेश|छत्तीसगढ़|\bmp\b|\bcg\b/, 'mp_cg'],
   [/\b(?:bihar|jharkhand)\b|बिहार|झारखंड/, 'bihar_jharkhand'],
   [/\b(?:west bengal|bengal)\b|पश्चिम बंगाल/, 'west_bengal'],
-  [/\bodisha\b|ओडिशा|उड़ीसा/, 'odisha'],
   [/\b(?:assam|tripura|manipur|meghalaya|nagaland|mizoram|arunachal)\b|असम|त्रिपुरा|मणिपुर|मेघालय|नागालैंड|मिज़ोरम|अरुणाचल/, 'assam_northeast'],
   [/\b(?:gujarat|daman|diu)\b|गुजरात|दमन|दीव/, 'gujarat'],
   [/\b(?:maharashtra|goa)\b|महाराष्ट्र|गोवा/, 'maharashtra_goa'],
@@ -49,7 +47,16 @@ export interface FuzzyLandQueryDetails {
   illustrative: boolean;
 }
 
-/** Shared answer/model data for the common killa-to-kanal question and legible numeric land queries. */
+const LENGTH_UNIT = 'ft|foot|feet|फुट|करम|karam|gaj|gaz|गज|गज़|मीटर|meter';
+
+function toFeet(value: number, unit: string | undefined, karamFt: number): number {
+  if (unit && /करम|karam/i.test(unit)) return value * karamFt;
+  if (unit && /gaj|gaz|गज|गज़/i.test(unit)) return value * 3;
+  if (unit && /मीटर|meter/i.test(unit)) return value * 3.280839895;
+  return value;
+}
+
+/** Shared answer/model data for land queries, including an inferred second side when only one is supplied. */
 export function getFuzzyLandQueryDetails(query: string): FuzzyLandQueryDetails {
   const correctedQuery = correctFuzzyLandQuery(query);
   const q = correctedQuery.toLowerCase();
@@ -62,7 +69,7 @@ export function getFuzzyLandQueryDetails(query: string): FuzzyLandQueryDetails {
     const areaSqFt = 43_560;
     return {
       correctedQuery,
-      answer: `1 किल्ला = 1 एकड़ = 43,560 वर्ग फुट = 4,840 वर्ग गज़। हरियाणा/पंजाब के प्रचलित पटवारी मानक में 1 किल्ला = 8 कनाल। ${stateId === 'haryana_punjab' || stateId === 'haryana_hsvp' ? '' : `${state.shortLabelHi} में स्थानीय रिकॉर्ड की इकाई अलग हो सकती है; किल्ला/कनाल को राजस्व अभिलेख से सत्यापित करें। `}वर्तमान राज्य चयन: ${state.shortLabelHi} (${formatAreaForState(areaSqFt, stateId)}).`,
+      answer: `1 किल्ला = 1 एकड़ = 43,560 वर्ग फुट = 4,840 वर्ग गज़।`,
       areaSqFt,
       lengthFt: 220,
       widthFt: 198,
@@ -73,15 +80,14 @@ export function getFuzzyLandQueryDetails(query: string): FuzzyLandQueryDetails {
     };
   }
 
-  const dimension = q.match(/(\d+(?:\.\d+)?)\s*(ft|foot|feet|फुट|करम|karam|gaj|gaz|गज|गज़|मीटर|meter)?\s*(?:x|×|\*|by|बाई)\s*(\d+(?:\.\d+)?)\s*(ft|foot|feet|फुट|करम|karam|gaj|gaz|गज|गज़|मीटर|meter)?/);
+  const dimension = q.match(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(${LENGTH_UNIT})?\\s*(?:x|×|\\*|by|बाई)\\s*(\\d+(?:\\.\\d+)?)\\s*(${LENGTH_UNIT})?`, 'i'));
   if (dimension) {
-    const toFt = (n: number, unit = 'ft') => /करम|karam/.test(unit) ? n * karamFt : /gaj|gaz|गज|गज़/.test(unit) ? n * 3 : /मीटर|meter/.test(unit) ? n * 3.280839895 : n;
-    const lengthFt = toFt(Number(dimension[1]), dimension[2]);
-    const widthFt = toFt(Number(dimension[3]), dimension[4] || dimension[2]);
+    const lengthFt = toFeet(Number(dimension[1]), dimension[2], karamFt);
+    const widthFt = toFeet(Number(dimension[3]), dimension[4] || dimension[2], karamFt);
     return { correctedQuery, areaSqFt: lengthFt * widthFt, lengthFt, widthFt, karamFt, stateId, unitLabel: 'आयताकार नाप', illustrative: false };
   }
 
-  const unitArea = q.match(/(\d+(?:\.\d+)?)\s*(किल्ला|एकड़|acre|kanal|कनाल|marla|मरला|sq\.?\s*ft|sqft|वर्ग फुट|gaj|gaz|गज|गज़|bigha|बीघा)\b/);
+  const unitArea = q.match(/(\d+(?:\.\d+)?)\s*(किल्ला|एकड़|acre|kanal|कनाल|marla|मरला|sq\.?\s*ft|sqft|वर्ग फुट|gaj|gaz|गज|गज़|bigha|बीघा)\b?/i);
   if (unitArea) {
     const amount = Number(unitArea[1]);
     const unit = unitArea[2];
@@ -92,6 +98,25 @@ export function getFuzzyLandQueryDetails(query: string): FuzzyLandQueryDetails {
     const factor = factors.find(([pattern]) => pattern.test(unit))?.[1];
     if (factor) {
       const areaSqFt = amount * factor;
+      // Explicitly solve a single supplied side against a separately stated area.
+      const sideMatch = q.match(new RegExp(`(?:bhuja|side|length|width|भुजा|लंबाई|चौड़ाई)[^\\d]{0,24}(\\d+(?:\\.\\d+)?)\\s*(${LENGTH_UNIT})?`, 'i'))
+        ?? q.match(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(${LENGTH_UNIT})\\s*(?:की|ki)?\\s*(?:एक|1)?\\s*(?:भुजा|bhuja|side)`, 'i'));
+      if (sideMatch) {
+        const givenSideFt = toFeet(Number(sideMatch[1]), sideMatch[2], karamFt);
+        if (givenSideFt > 0) {
+          const missingSideFt = areaSqFt / givenSideFt;
+          return {
+            correctedQuery,
+            areaSqFt,
+            lengthFt: Math.max(givenSideFt, missingSideFt),
+            widthFt: Math.min(givenSideFt, missingSideFt),
+            karamFt,
+            stateId,
+            unitLabel: `${amount} ${unit}`,
+            illustrative: false,
+          };
+        }
+      }
       const side = Math.sqrt(areaSqFt);
       return { correctedQuery, areaSqFt, lengthFt: side, widthFt: side, karamFt, stateId, unitLabel: `${amount} ${unit}`, illustrative: false };
     }
