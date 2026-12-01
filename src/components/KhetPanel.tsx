@@ -14,7 +14,6 @@ import {
   buildDefaultMultiCorner,
   computeAreaBreakdown,
   computePlotCutting,
-  formatPatwariString,
   solveMultiCorner,
 } from '../utils/landMath';
 import {
@@ -281,19 +280,6 @@ export function KhetPanel({
     khet.plotGaj,
   );
   const batwaraPlan = computeBatwaraPlan(khet, marlaStd);
-
-  const activeNetSqFt =
-    khet.action === 'multi_corner'
-      ? mcResult.totalSqFt
-      : khet.action === 'chaturbhuj'
-        ? chaturbhujRes.sqFt
-        : khet.action === 'measure'
-          ? khet.lengthFt * khet.widthFt
-          : khet.action === 'bantwara'
-            ? batwaraPlan.netSqFt
-            : cutting.netSqFt;
-
-  const breakdown = computeAreaBreakdown(activeNetSqFt, marlaStd);
 
   // Converted values for multi-unit display
   const lengthInDimUnit = ftToBatwaraUnit(khet.lengthFt, dimUnit, karamFt);
@@ -1959,56 +1945,6 @@ export function KhetPanel({
             )}
           </div>
         )}
-      </div>
-
-      {/* Full Patwari / HSVP Unit Conversion Table */}
-      <div className="bg-[#0f1724] border border-slate-800 rounded-xl p-4">
-        <div className="flex items-center justify-between pb-2.5 mb-2 border-b border-slate-800">
-          <h3 className="text-xs font-bold text-slate-200">पटवारी व शहरी रकबा विवरण</h3>
-          <span className="text-[11px] font-mono tabular-nums text-slate-400">
-            मानक: {marlaStd} ft² / मरला
-          </span>
-        </div>
-        <table className="w-full text-xs">
-          <tbody className="divide-y divide-slate-800/80">
-            <tr>
-              <td className="py-2 text-slate-400">पटवारी हिसाब (किल्ला / कनाल / मरला)</td>
-              <td className="py-2 text-right font-bold text-emerald-400">
-                {formatPatwariString(breakdown)}
-              </td>
-            </tr>
-            <tr>
-              <td className="py-2 text-slate-400">कुल एकड़ (किल्ला)</td>
-              <td className="py-2 text-right font-mono tabular-nums font-bold text-slate-100">
-                {breakdown.acres.toFixed(4)} एकड़
-              </td>
-            </tr>
-            <tr>
-              <td className="py-2 text-slate-400">वर्ग गज़ (Sq. Yards)</td>
-              <td className="py-2 text-right font-mono tabular-nums font-bold text-slate-100">
-                {breakdown.sqGaj.toLocaleString('en-IN', { maximumFractionDigits: 2 })} गज़
-              </td>
-            </tr>
-            <tr>
-              <td className="py-2 text-slate-400">वर्ग फुट (Sq. Feet)</td>
-              <td className="py-2 text-right font-mono tabular-nums font-bold text-slate-100">
-                {Math.round(breakdown.sqFt).toLocaleString('en-IN')} ft²
-              </td>
-            </tr>
-            <tr>
-              <td className="py-2 text-slate-400">पक्का बीघा · कच्चा बीघा</td>
-              <td className="py-2 text-right font-mono tabular-nums font-semibold text-slate-200">
-                {breakdown.puccaBigha.toFixed(2)} · {breakdown.kachchaBigha.toFixed(2)}
-              </td>
-            </tr>
-            <tr>
-              <td className="py-2 text-slate-400">हेक्टेयर · वर्ग मीटर</td>
-              <td className="py-2 text-right font-mono tabular-nums font-semibold text-slate-200">
-                {breakdown.hectare.toFixed(4)} ha · {Math.round(breakdown.sqMeter).toLocaleString('en-IN')} m²
-              </td>
-            </tr>
-          </tbody>
-        </table>
       </div>
     </div>
   );

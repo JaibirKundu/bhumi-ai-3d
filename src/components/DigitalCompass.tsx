@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Compass, RotateCw, Smartphone } from 'lucide-react';
+import { Compass, ChevronDown, ChevronUp, RotateCw, Smartphone } from 'lucide-react';
 import { formatCleanNum, getCompassEdgeDirs } from '../utils/batwaraMath';
 
 interface DigitalCompassProps {
@@ -63,6 +63,7 @@ export function DigitalCompass({
   const [offsetDeg, setOffsetDeg] = useState(0);
   const [manualHeading, setManualHeading] = useState(rotationDeg);
   const [sunMode, setSunMode] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const dialRef = useRef<HTMLDivElement>(null);
   const absoluteEventSeen = useRef(false);
 
@@ -215,6 +216,51 @@ export function DigitalCompass({
     ? { ft: 220, karam: 40, gaj: 73.33 }
     : { ft: 198, karam: 36, gaj: 66 };
 
+  if (!expanded) {
+    return (
+      <section className="w-full max-w-full overflow-hidden bg-[#0f1724] border border-slate-800 rounded-xl px-3 py-2">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            aria-expanded={false}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
+          >
+            <Compass className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span className="text-[11px] sm:text-xs font-bold text-slate-100 truncate">
+              दिशा-सूचक कंपास
+            </span>
+            <span className="font-mono text-[11px] font-bold text-emerald-400 whitespace-nowrap">
+              {Math.round(displayAngle)}° {getHeadingDirectionHi(displayAngle)}
+            </span>
+            <span className="hidden md:inline text-[10px] text-slate-400 truncate">
+              पूर्व-पश्चिम {eastWestKilla.ft} फुट · उत्तर-दक्षिण {northSouthKilla.ft} फुट
+            </span>
+          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onRotate90}
+              title="किल्ला दिशा 90° घुमाएं"
+              className="p-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/60 text-sky-200 transition-colors cursor-pointer"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setExpanded(true)}
+              aria-expanded={false}
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#070c14] border border-slate-700 hover:border-emerald-400/70 text-[11px] font-bold text-slate-200 transition-colors cursor-pointer"
+            >
+              <ChevronDown className="w-3.5 h-3.5" />
+              <span>खोलें</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="w-full max-w-full overflow-hidden bg-[#0f1724] border border-slate-800 rounded-xl p-3 sm:p-3.5 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -272,6 +318,15 @@ export function DigitalCompass({
           >
             <RotateCw className="w-3.5 h-3.5 shrink-0" />
             <span>किल्ला दिशा घुमाएं (Rotate 90°)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setExpanded(false)}
+            aria-expanded
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#070c14] border border-slate-700 hover:border-emerald-400/70 text-slate-200 text-[11px] font-bold transition-colors cursor-pointer"
+          >
+            <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+            <span>छिपाएं</span>
           </button>
         </div>
       </div>

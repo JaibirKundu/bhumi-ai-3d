@@ -208,8 +208,8 @@ export function parseFardOcrText(rawText: string): ParsedFardData {
 
   return {
     normalizedText,
-    areas: areas.slice(0, 8),
-    shares: shares.slice(0, 8),
+    areas: areas.slice(0, 12),
+    shares: shares.slice(0, 12),
     khasras: khasras.slice(0, 6),
   };
 }

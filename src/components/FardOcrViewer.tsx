@@ -53,6 +53,11 @@ function clampZoom(z: number): number {
   return Math.max(1, Math.min(8, Number(z.toFixed(2))));
 }
 
+/** Total value of a Kanal-Marla-Sarsahi record expressed in sarsahi units. */
+function kmsUnits(rec: { killa: number; kanal: number; marla: number; sarsahi: number }): number {
+  return rec.killa * 8 * 20 * 9 + rec.kanal * 20 * 9 + rec.marla * 9 + rec.sarsahi;
+}
+
 export function FardOcrViewer({ marlaStd, onSaveRecord }: FardOcrViewerProps) {
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -239,35 +244,40 @@ export function FardOcrViewer({ marlaStd, onSaveRecord }: FardOcrViewerProps) {
     let sw = rotW;
     let sh = rotH;
 
-    // 2. If viewport mode & zoomed in, map exact visible viewport box onto the rotated full image
+    // 2. Map the exact visible viewport onto the rotated source using scale/panX/panY.
     if (mode === 'viewport' && viewportRef.current && zoom > 1.05) {
       const vpRect = viewportRef.current.getBoundingClientRect();
-      const imgRect = img.getBoundingClientRect();
-      if (imgRect.width > 0 && imgRect.height > 0) {
-        const leftFrac = Math.max(0, (vpRect.left - imgRect.left) / imgRect.width);
-        const topFrac = Math.max(0, (vpRect.top - imgRect.top) / imgRect.height);
-        const rightFrac = Math.min(1, (vpRect.right - imgRect.left) / imgRect.width);
-        const bottomFrac = Math.min(1, (vpRect.bottom - imgRect.top) / imgRect.height);
+      // offsetWidth/Height are the untransformed layout box; getBoundingClientRect includes the CSS transform.
+      const layoutW = img.offsetWidth;
+      const layoutH = img.offsetHeight;
+      if (layoutW > 0 && layoutH > 0) {
+        // Layout px per rotated-canvas px, then scaled by the CSS zoom factor.
+        const layoutPerSource = swapped ? layoutH / nh : layoutW / nw;
+        const pxPerSource = layoutPerSource * zoom;
+        // The flex-centered image keeps its layout center; pan shifts that center in viewport px.
+        const centerX = vpRect.left + vpRect.width / 2 + pan.x;
+        const centerY = vpRect.top + vpRect.height / 2 + pan.y;
 
-        const cw = Math.max(0.05, rightFrac - leftFrac);
-        const ch = Math.max(0.05, bottomFrac - topFrac);
+        const x0 = Math.max(0, Math.min(rotW, (vpRect.left - centerX) / pxPerSource + rotW / 2));
+        const x1 = Math.max(0, Math.min(rotW, (vpRect.right - centerX) / pxPerSource + rotW / 2));
+        const y0 = Math.max(0, Math.min(rotH, (vpRect.top - centerY) / pxPerSource + rotH / 2));
+        const y1 = Math.max(0, Math.min(rotH, (vpRect.bottom - centerY) / pxPerSource + rotH / 2));
 
-        sx = Math.floor(leftFrac * rotW);
-        sy = Math.floor(topFrac * rotH);
-        sw = Math.max(20, Math.floor(cw * rotW));
-        sh = Math.max(20, Math.floor(ch * rotH));
+        if (x1 - x0 > 1 && y1 - y0 > 1) {
+          sx = Math.floor(x0);
+          sy = Math.floor(y0);
+          sw = Math.max(20, Math.ceil(x1) - sx);
+          sh = Math.max(20, Math.ceil(y1) - sy);
+          sw = Math.min(sw, rotW - sx);
+          sh = Math.min(sh, rotH - sy);
+        }
       }
     }
 
-    // 3. Scale output canvas so small text is crisp (cap at 2200px to keep OCR fast on phones)
-    const maxDim = 2200;
-    const minTarget = mode === 'viewport' ? 1200 : 1600;
-    let scale = 1;
-    if (Math.max(sw, sh) < minTarget) {
-      scale = Math.min(2.5, minTarget / Math.max(sw, sh));
-    } else if (Math.max(sw, sh) > maxDim) {
-      scale = maxDim / Math.max(sw, sh);
-    }
+    // 3. Upscale the crop 3x so small Jamabandi digits stay crisp for Tesseract.
+    const maxOut = 4200;
+    let scale = mode === 'viewport' ? 3 : Math.min(2, 2400 / Math.max(sw, sh));
+    if (Math.max(sw, sh) * scale > maxOut) scale = maxOut / Math.max(sw, sh);
 
     const outCanvas = document.createElement('canvas');
     outCanvas.width = Math.max(1, Math.round(sw * scale));
@@ -275,9 +285,13 @@ export function FardOcrViewer({ marlaStd, onSaveRecord }: FardOcrViewerProps) {
     const oCtx = outCanvas.getContext('2d');
     if (!oCtx) return null;
 
+    oCtx.imageSmoothingEnabled = true;
+    oCtx.imageSmoothingQuality = 'high';
     oCtx.fillStyle = '#ffffff';
     oCtx.fillRect(0, 0, outCanvas.width, outCanvas.height);
-    oCtx.filter = sharpMode ? 'grayscale(100%) contrast(155%) brightness(106%)' : 'grayscale(100%) contrast(120%)';
+    oCtx.filter = sharpMode
+      ? 'grayscale(100%) contrast(165%) brightness(107%)'
+      : 'grayscale(100%) contrast(130%)';
     oCtx.drawImage(fullCanvas, sx, sy, sw, sh, 0, 0, outCanvas.width, outCanvas.height);
 
     return outCanvas;
@@ -287,11 +301,14 @@ export function FardOcrViewer({ marlaStd, onSaveRecord }: FardOcrViewerProps) {
     setParsed(data);
     let updated = false;
     if (data.areas.length > 0) {
-      const firstArea = data.areas[0];
-      setTotalKilla(firstArea.killa);
-      setTotalKanal(firstArea.kanal);
-      setTotalMarla(firstArea.marla);
-      setTotalSarsahi(firstArea.sarsahi);
+      // The biggest Kanal-Marla pair is the total Khewat area; the smaller pairs are parcels.
+      const totalKms = data.areas.reduce((best, area) =>
+        kmsUnits(area) > kmsUnits(best) ? area : best,
+      );
+      setTotalKilla(totalKms.killa);
+      setTotalKanal(totalKms.kanal);
+      setTotalMarla(totalKms.marla);
+      setTotalSarsahi(totalKms.sarsahi);
       updated = true;
     }
     if (data.shares.length > 0) {
@@ -404,6 +421,27 @@ export function FardOcrViewer({ marlaStd, onSaveRecord }: FardOcrViewerProps) {
       ),
     [totalKilla, totalKanal, totalMarla, totalSarsahi, shareNum, shareDen, marlaStd, khasraNote],
   );
+
+  // Every detected भाग fraction applied to the largest Kanal-Marla (total Khewat) area.
+  const shareRows = useMemo(() => {
+    if (!parsed || parsed.shares.length === 0) return [];
+    const hasTotal =
+      kmsUnits({ killa: totalKilla, kanal: totalKanal, marla: totalMarla, sarsahi: totalSarsahi }) >
+      0;
+    if (!hasTotal) return [];
+    return parsed.shares.map((share) => {
+      const result = computeFardHissa(
+        totalKilla,
+        totalKanal,
+        totalMarla,
+        totalSarsahi,
+        share.numerator,
+        share.denominator,
+        marlaStd,
+      );
+      return { share, result };
+    });
+  }, [parsed, totalKilla, totalKanal, totalMarla, totalSarsahi, marlaStd]);
 
   const handleCopyHissa = async () => {
     try {
@@ -820,6 +858,46 @@ export function FardOcrViewer({ marlaStd, onSaveRecord }: FardOcrViewerProps) {
               placeholder="OCR टेक्स्ट यहाँ दिखेगा या आप सीधा रकबा/हिस्सा (जैसे 16-12 हिस्सा 3/16) लिख सकते हैं..."
               className="w-full px-2.5 py-2 rounded-lg bg-[#0f1724] border border-slate-700 text-xs font-mono text-slate-200 focus:border-emerald-500 focus:outline-none"
             />
+          </div>
+        </div>
+      )}
+
+      {/* Per-shareholder area from the total Khewat (largest Kanal-Marla pair) */}
+      {shareRows.length > 0 && (
+        <div className="p-3 rounded-xl bg-[#070c14] border border-emerald-500/35 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+            <div className="text-[11px] font-extrabold text-emerald-400">
+              कुल खेवट रकबा से प्रत्येक भाग का हिस्सा
+            </div>
+            <span className="text-[10px] font-mono text-slate-400">
+              कुल: {formatPatwariString(hissaResult.totalBreakdown)} ·{' '}
+              {formatCleanNum(hissaResult.totalBreakdown.sqGaj, 2)} गज़
+            </span>
+          </div>
+          <div className="divide-y divide-slate-800/80">
+            {shareRows.map(({ share, result }) => (
+              <button
+                key={share.label}
+                type="button"
+                onClick={() => {
+                  setShareNum(share.numerator);
+                  setShareDen(share.denominator);
+                  setCalcSyncRev((r) => r + 1);
+                }}
+                className="w-full flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 py-1.5 text-left cursor-pointer group"
+              >
+                <span className="font-mono text-[11px] font-bold text-amber-300 group-hover:text-amber-200">
+                  भाग {share.numerator}/{share.denominator}
+                </span>
+                <span className="text-[11px] font-bold text-slate-100">
+                  {formatPatwariString(result.shareBreakdown)}
+                </span>
+                <span className="text-[10px] font-mono text-slate-400">
+                  {formatCleanNum(result.shareBreakdown.sqGaj, 2)} गज़ ·{' '}
+                  {formatCleanNum(result.shareSqFt, 0)} ft²
+                </span>
+              </button>
+            ))}
           </div>
         </div>
       )}

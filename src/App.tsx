@@ -201,14 +201,6 @@ const FOLDERS: Array<{ id: FolderId; label: string; shortLabel: string }> = [
   { id: 'folderConverter', label: '5. यूनिट कन्वर्टर', shortLabel: 'कन्वर्टर' },
 ];
 
-const QUICK_QUERIES = [
-  '2 किल्ला में 2 करम का रास्ता छोड़कर 4 भाइयों में बांटो',
-  'पूर्व 40 करम पश्चिम 38 करम उत्तर 36 करम दक्षिण 35 करम का रकबा बताओ',
-  '15 मरला को गज़ में बदलो',
-  '3 कनाल 14 मरला 6 सरसाही + 2 कनाल 8 मरला 5 सरसाही',
-  'Rajasthan me 1 bigha kitne gaj ka hota hai',
-];
-
 export default function App() {
   const savedWorkspace = useMemo(
     () => loadLocalState<SavedWorkspace>(WORKSPACE_STORAGE_KEY, {}),
@@ -912,7 +904,7 @@ export default function App() {
   };
 
   // Voice Recognition (Hindi hi-IN)
-  const handleToggleVoice = () => {
+  const handleToggleVoice = async () => {
     if (listening) {
       try {
         recognitionRef.current?.stop();
@@ -923,13 +915,26 @@ export default function App() {
       return;
     }
 
+    // Ask the OS/browser for the microphone first so Android shows its native permission dialog.
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setQueryNotice('🎤 कीबोर्ड के माइक से बोलें');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((track) => track.stop());
+    } catch {
+      setQueryNotice('🎤 कीबोर्ड के माइक से बोलें');
+      return;
+    }
+
     const win = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionLike;
       webkitSpeechRecognition?: new () => SpeechRecognitionLike;
     };
     const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SpeechRec) {
-      setQueryNotice('इस ब्राउज़र में वॉइस इनपुट उपलब्ध नहीं है — कृपया ऊपर बॉक्स में लिखकर पूछें।');
+      setQueryNotice('🎤 कीबोर्ड के माइक से बोलें');
       return;
     }
 
@@ -948,7 +953,7 @@ export default function App() {
       };
       rec.onerror = () => {
         setListening(false);
-        setQueryNotice('माइक्रोफ़ोन अनुमति नहीं मिली या आवाज़ स्पष्ट नहीं थी।');
+        setQueryNotice('🎤 कीबोर्ड के माइक से बोलें');
       };
       rec.onend = () => setListening(false);
 
@@ -958,7 +963,7 @@ export default function App() {
       rec.start();
     } catch {
       setListening(false);
-      setQueryNotice('वॉइस सेवा शुरू नहीं हो सकी — कृपया ऊपर बॉक्स में लिखकर पूछें।');
+      setQueryNotice('🎤 कीबोर्ड के माइक से बोलें');
     }
   };
 
@@ -1229,24 +1234,9 @@ export default function App() {
           </div>
         </section>
 
-        {/* Quick Command Examples & Notice */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            <span className="text-slate-500 font-medium whitespace-nowrap shrink-0">
-              तुरंत पूछें:
-            </span>
-            {QUICK_QUERIES.map((q) => (
-              <button
-                key={q}
-                type="button"
-                onClick={() => handleRunQuery(q)}
-                className="px-2.5 py-1 rounded-md bg-[#0f1724] border border-slate-800 hover:border-emerald-500/60 text-slate-300 hover:text-emerald-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-          {queryNotice && (
+        {/* Query Notice */}
+        {queryNotice && (
+          <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
             <div className="text-emerald-300 font-medium flex items-center gap-2">
               <span>{queryNotice}</span>
               <button
@@ -1258,8 +1248,8 @@ export default function App() {
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* INSTANT 0ms / GEMINI + GOOGLE SEARCH VERIFIED ANSWER CARD (Right below search bar) */}
         <GeminiAnswerCard
