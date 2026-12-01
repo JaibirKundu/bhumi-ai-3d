@@ -9,6 +9,8 @@ import {
   toFeet,
   unitLabelHi,
 } from '../utils/landMath';
+import { getKaramFeet } from '../utils/batwaraMath';
+import { MultiUnitStrip } from './MultiUnitStrip';
 
 interface PlotPanelProps {
   plot: PlotState;
@@ -60,12 +62,13 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
   );
   const wall = computeBoundaryWall(perimeterFt, plot.wallHeightFt, plot.wallThicknessIn);
   const uLabel = unitLabelHi(plot.unit);
+  const karamFt = getKaramFeet(marlaStd);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 w-full max-w-full overflow-hidden min-w-0">
       {/* Plot & Rudi Dimensions */}
-      <div className="bg-[#0f1724] border border-slate-800 rounded-xl p-4">
-        <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-800">
+      <div className="bg-[#0f1724] border border-slate-800 rounded-xl p-3 sm:p-4 w-full max-w-full overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-800">
           <h2 className="text-sm font-bold text-sky-400">प्लॉट / रूड़ी नाप (सीधा व टेढ़ा)</h2>
           <div className="flex items-center gap-1 p-0.5 bg-[#070c14] rounded-md border border-slate-800">
             {(['rect', 'rudi'] as const).map((shape) => (
@@ -86,9 +89,9 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
         </div>
 
         {/* Unit Selector */}
-        <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <span className="text-xs font-semibold text-slate-400">नाप की इकाई:</span>
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             {(['ft', 'gaj', 'karam', 'm'] as LengthUnit[]).map((u) => (
               <button
                 key={u}
@@ -107,9 +110,9 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
         </div>
 
         {plot.shape === 'rect' ? (
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-400 mb-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="min-w-0 space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-400">
                 लंबाई / फ्रंट ({uLabel})
               </label>
               <input
@@ -119,9 +122,10 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
                 onChange={(e) => update({ length: Math.max(0, Number(e.target.value)) })}
                 className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
               />
+              <MultiUnitStrip feet={lenFt} karamFt={karamFt} compact />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-400 mb-1">
+            <div className="min-w-0 space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-400">
                 चौड़ाई / गहराई ({uLabel})
               </label>
               <input
@@ -131,13 +135,14 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
                 onChange={(e) => update({ width: Math.max(0, Number(e.target.value)) })}
                 className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
               />
+              <MultiUnitStrip feet={widFt} karamFt={karamFt} compact />
             </div>
           </div>
         ) : (
           <div className="space-y-2.5">
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="min-w-0 space-y-1">
+                <label className="block text-xs font-semibold text-slate-400">
                   उत्तर भुजा ({uLabel})
                 </label>
                 <input
@@ -147,9 +152,10 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
                   onChange={(e) => update({ north: Math.max(0, Number(e.target.value)) })}
                   className="w-full px-2.5 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
                 />
+                <MultiUnitStrip feet={nFt} karamFt={karamFt} compact />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">
+              <div className="min-w-0 space-y-1">
+                <label className="block text-xs font-semibold text-slate-400">
                   दक्षिण भुजा ({uLabel})
                 </label>
                 <input
@@ -159,9 +165,10 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
                   onChange={(e) => update({ south: Math.max(0, Number(e.target.value)) })}
                   className="w-full px-2.5 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
                 />
+                <MultiUnitStrip feet={sFt} karamFt={karamFt} compact />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">
+              <div className="min-w-0 space-y-1">
+                <label className="block text-xs font-semibold text-slate-400">
                   पूर्व भुजा ({uLabel})
                 </label>
                 <input
@@ -171,9 +178,10 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
                   onChange={(e) => update({ east: Math.max(0, Number(e.target.value)) })}
                   className="w-full px-2.5 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
                 />
+                <MultiUnitStrip feet={eFt} karamFt={karamFt} compact />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">
+              <div className="min-w-0 space-y-1">
+                <label className="block text-xs font-semibold text-slate-400">
                   पश्चिम भुजा ({uLabel})
                 </label>
                 <input
@@ -183,10 +191,11 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
                   onChange={(e) => update({ west: Math.max(0, Number(e.target.value)) })}
                   className="w-full px-2.5 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
                 />
+                <MultiUnitStrip feet={wFt} karamFt={karamFt} compact />
               </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-sky-400 mb-1">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-sky-400">
                 तिरछी नाप / विकर्ण ({uLabel}) — सटीक हेरोन नाप के लिए (वैकल्पिक, 0 = औसत विधि)
               </label>
               <input
@@ -196,6 +205,7 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
                 onChange={(e) => update({ diagonal: Math.max(0, Number(e.target.value)) })}
                 className="w-full px-2.5 py-2 rounded-lg bg-[#070c14] border border-sky-800/70 text-sm font-mono font-bold text-sky-100 focus:border-sky-400 focus:outline-none"
               />
+              {dFt > 0 && <MultiUnitStrip feet={dFt} karamFt={karamFt} compact />}
               <div className="text-[11px] text-slate-400 mt-1">
                 सक्रिय विधि:{' '}
                 <span className="text-emerald-400 font-semibold">
@@ -206,7 +216,7 @@ export function PlotPanel({ plot, marlaStd, onChange }: PlotPanelProps) {
           </div>
         )}
 
-        <div className="mt-3 pt-3 border-t border-slate-800 flex items-center justify-between text-xs">
+        <div className="mt-3 pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="text-slate-400">कुल क्षेत्रफल</span>
           <span className="font-mono tabular-nums font-bold text-emerald-400">
             {area.sqGaj.toFixed(2)} गज़ · {formatPatwariString(area)}

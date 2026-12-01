@@ -719,13 +719,30 @@ function parseSmartQueryInner(
   // 4. BANTWARA / BROTHER SHARE DIVISION
   if (/(बंटवारा|बटवारा|bantwara|batwara|भाई|bhai|हिस्से|हिससे|hisse|share)/.test(q)) {
     const shareMatch = q.match(/(\d+)\s*(भाई|भाइयों|bhai|हिस्से|हिस्सा|hisse|share|shares|brother)/);
-    const roadMatch = q.match(/(\d+(?:\.\d+)?)\s*(फुट|foot|ft)?\s*(रास्ता|गली|road|rasta|gali)/);
-    const khalMatch = q.match(/(\d+(?:\.\d+)?)\s*(फुट|foot|ft)?\s*(खाल|khal)/);
+    const roadMatch = q.match(
+      /(\d+(?:\.\d+)?)\s*(करम|karam|गज़|गज|gaj|gaz|फुट|foot|ft)?\s*(रास्ता|गली|road|rasta|gali)/,
+    );
+    const khalMatch = q.match(
+      /(\d+(?:\.\d+)?)\s*(करम|karam|गज़|गज|gaj|gaz|फुट|foot|ft)?\s*(खाल|khal)/,
+    );
     const dimMatch = q.match(/(\d+(?:\.\d+)?)\s*(?:x|\*|by|गुणा|बाई)\s*(\d+(?:\.\d+)?)/);
 
-    const shares = shareMatch ? Math.max(2, Math.min(10, Number(shareMatch[1]))) : 2;
-    const roadFt = roadMatch ? Number(roadMatch[1]) : 20;
-    const khalFt = khalMatch ? Number(khalMatch[1]) : 0;
+    const shares = shareMatch ? Math.max(2, Math.min(50, Number(shareMatch[1]))) : 2;
+    const roadUnitRaw = roadMatch?.[2] ?? 'ft';
+    const roadUnit = /(करम|karam)/.test(roadUnitRaw)
+      ? 'karam'
+      : /(गज़|गज|gaj|gaz)/.test(roadUnitRaw)
+        ? 'gaj'
+        : 'ft';
+    const roadFt = roadMatch ? linearToFeet(Number(roadMatch[1]), roadUnitRaw, karamFt) : 20;
+
+    const khalUnitRaw = khalMatch?.[2] ?? 'ft';
+    const khalUnit = /(करम|karam)/.test(khalUnitRaw)
+      ? 'karam'
+      : /(गज़|गज|gaj|gaz)/.test(khalUnitRaw)
+        ? 'gaj'
+        : 'ft';
+    const khalFt = khalMatch ? linearToFeet(Number(khalMatch[1]), khalUnitRaw, karamFt) : 0;
 
     let lengthFt = 220;
     let widthFt = 198;
@@ -751,14 +768,17 @@ function parseSmartQueryInner(
         widthFt,
         roadFt,
         khalFt,
+        roadUnit,
+        khalUnit,
         shares,
+        batwaraSplitMode: 'equal',
       },
-      customMessage: `${shares} हिस्सों में 3D बंटवारा तैयार (${roadFt} ft रास्ता घटाकर)।`,
+      customMessage: `${shares} हिस्सों में 3D बंटवारा तैयार (${roadFt.toFixed(1)} ft रास्ता घटाकर)।`,
       instantHeadline: `${shares} भाइयों का बंटवारा: प्रति हिस्सा ${formatPatwariString(shareArea)}`,
       instantBullets: [
-        `खेत साइज: ${lengthFt} × ${widthFt} फुट · रास्ता: ${roadFt} फुट · खाल: ${khalFt} फुट`,
+        `खेत साइज: ${lengthFt} × ${widthFt} फुट · रास्ता: ${roadFt.toFixed(1)} फुट · खाल: ${khalFt.toFixed(1)} फुट`,
         `रास्ता + खाल में गया रकबा: ${((cut.roadSqFt + cut.khalSqFt) / 9).toFixed(1)} वर्ग गज़`,
-        `प्रत्येक हिस्सेदार को मिलेगा: ${shareArea.sqGaj.toFixed(1)} वर्ग गज़ (${Math.round(shareArea.sqFt).toLocaleString('en-IN')} ft²) — 3D नक्शे में अलग-अलग रंगों में दिखाया गया है।`,
+        `प्रत्येक हिस्सेदार को मिलेगा: ${shareArea.sqGaj.toFixed(1)} वर्ग गज़ (${Math.round(shareArea.sqFt).toLocaleString('en-IN')} ft²) — 2D और 3D नक्शे में अलग-अलग रंगों में दिखाया गया है।`,
       ],
     };
   }

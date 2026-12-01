@@ -43,6 +43,32 @@ export interface MultiCornerState {
   diagonals: number[]; // length = corners - 3 (from vertex 0 to vertex 2, 3, ..., corners-2)
 }
 
+export type BatwaraUnit = 'karam' | 'ft' | 'gaj';
+
+export type BatwaraCutDirection = 'deduct_length' | 'deduct_width' | 'center_road';
+
+export type BatwaraLayoutMode = 'front_parallel' | 'center_spine' | 'l_access';
+
+export type BatwaraKhalPosition =
+  | 'parallel_with_road'
+  | 'width_edge'
+  | 'length_edge'
+  | 'opposite_edge';
+
+export type BatwaraSplitMode = 'equal' | 'custom_ratio' | 'custom_km';
+
+export interface CustomKanalMarla {
+  kanal: number;
+  marla: number;
+}
+
+export interface BatwaraChauhaddi {
+  north: string;
+  south: string;
+  east: string;
+  west: string;
+}
+
 export interface KhetState {
   lengthFt: number;
   widthFt: number;
@@ -50,7 +76,22 @@ export interface KhetState {
   roadFt: number;
   khalFt: number;
   plotGaj: number;
-  shares: number; // For bantwara (2..10 brothers/heirs)
+  shares: number; // For bantwara (2..50 brothers/heirs)
+  dimUnit?: BatwaraUnit;
+  roadUnit?: BatwaraUnit;
+  khalUnit?: BatwaraUnit;
+  sideRoadEnabled?: boolean;
+  sideRoadFt?: number;
+  sideRoadUnit?: BatwaraUnit;
+  batwaraCutDir?: BatwaraCutDirection;
+  batwaraLayoutMode?: BatwaraLayoutMode;
+  khalPosition?: BatwaraKhalPosition;
+  batwaraSplitMode?: BatwaraSplitMode;
+  customRatios?: number[];
+  customKanalMarla?: CustomKanalMarla[];
+  brotherNames?: string[];
+  killaKhasraNo?: string;
+  chauhaddi?: BatwaraChauhaddi;
   multiCorner: MultiCornerState;
 }
 
@@ -118,6 +159,7 @@ export interface SavedRecord {
 
 export interface Stage3DConfig {
   folder: FolderId;
+  marlaStd: MarlaStandard;
   khet: KhetState;
   plot: PlotState;
   makan: MakanState;
@@ -139,4 +181,5 @@ export interface Stage3DConfig {
   };
   hudTitle: string;
   hudDims: string;
+  compassRotationDeg?: number;
 }

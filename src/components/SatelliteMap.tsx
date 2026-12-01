@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import type { LatLngPoint, SatMapState } from '../types/bhumi';
 import { computeGeodesicPolygon } from '../utils/landMath';
@@ -17,10 +17,26 @@ export function SatelliteMap({ state, onAddPoint, onMovePoint }: SatelliteMapPro
   const streetTileRef = useRef<L.TileLayer | null>(null);
   const overlayGroupRef = useRef<L.LayerGroup | null>(null);
 
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
+  );
+
   const onAddRef = useRef(onAddPoint);
   const onMoveRef = useRef(onMovePoint);
   onAddRef.current = onAddPoint;
   onMoveRef.current = onMovePoint;
+
+  // Track online/offline transitions cleanly
+  useEffect(() => {
+    const goOnline = () => setIsOnline(true);
+    const goOffline = () => setIsOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
 
   // Initialize Leaflet Map once
   useEffect(() => {
@@ -54,9 +70,6 @@ export function SatelliteMap({ state, onAddPoint, onMovePoint }: SatelliteMapPro
       attribution: '&copy; OpenStreetMap',
     });
 
-    satLayer.addTo(map);
-    labelsLayer.addTo(map);
-
     const overlayGroup = L.layerGroup().addTo(map);
 
     map.on('click', (e: L.LeafletMouseEvent) => {
@@ -82,10 +95,17 @@ export function SatelliteMap({ state, onAddPoint, onMovePoint }: SatelliteMapPro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Switch tile layers cleanly
+  // Switch tile layers cleanly ONLY when online (zero blocking tile fetches when offline)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !satTileRef.current || !labelTileRef.current || !streetTileRef.current) return;
+
+    if (!isOnline) {
+      if (map.hasLayer(satTileRef.current)) map.removeLayer(satTileRef.current);
+      if (map.hasLayer(labelTileRef.current)) map.removeLayer(labelTileRef.current);
+      if (map.hasLayer(streetTileRef.current)) map.removeLayer(streetTileRef.current);
+      return;
+    }
 
     if (state.mapLayer === 'satellite') {
       if (map.hasLayer(streetTileRef.current)) map.removeLayer(streetTileRef.current);
@@ -96,7 +116,7 @@ export function SatelliteMap({ state, onAddPoint, onMovePoint }: SatelliteMapPro
       if (map.hasLayer(labelTileRef.current)) map.removeLayer(labelTileRef.current);
       if (!map.hasLayer(streetTileRef.current)) streetTileRef.current.addTo(map);
     }
-  }, [state.mapLayer]);
+  }, [state.mapLayer, isOnline]);
 
   // Fly to center when user selects district or GPS
   useEffect(() => {
@@ -169,16 +189,34 @@ export function SatelliteMap({ state, onAddPoint, onMovePoint }: SatelliteMapPro
   }, [state.points]);
 
   return (
-    <div className="relative w-full h-[340px] sm:h-[400px] lg:h-[490px] rounded-xl overflow-hidden border border-slate-800 bg-[#050a12]">
-      <div ref={containerRef} className="w-full h-full z-0" />
-      <div className="pointer-events-none absolute top-3 left-14 z-[400] bg-[#070c14]/90 border border-slate-700/80 rounded-lg px-3 py-1.5">
+    <div className="relative w-full max-w-full h-[340px] sm:h-[400px] lg:h-[490px] rounded-xl overflow-hidden border border-slate-800 bg-[#050a12]">
+      <div
+        ref={containerRef}
+        className="w-full h-full z-0"
+        style={
+          !isOnline
+            ? {
+                backgroundColor: '#050b14',
+                backgroundImage:
+                  'linear-gradient(to right, rgba(30,41,59,0.5) 1px, transparent 1px), linear-gradient(to bottom, rgba(30,41,59,0.5) 1px, transparent 1px)',
+                backgroundSize: '28px 28px',
+              }
+            : undefined
+        }
+      />
+      <div className="pointer-events-none absolute top-3 left-14 right-3 sm:right-auto z-[400] bg-[#070c14]/92 border border-slate-700/80 rounded-lg px-3 py-1.5">
         <div className="text-xs font-bold text-emerald-400">
-          सैटेलाइट नाप मोड · {state.points.length} कोने चिन्हित
+          {isOnline
+            ? `सैटेलाइट नाप मोड · ${state.points.length} कोने चिन्हित`
+            : `ऑफ़लाइन सर्वे ग्रिड सक्रिय · ${state.points.length} कोने चिन्हित`}
         </div>
         <div className="text-[11px] text-slate-300 mt-0.5">
-          खेत के कोनों पर टैप करें · पिन को खींचकर सही जगह सेट करें
+          {isOnline
+            ? 'खेत के कोनों पर टैप करें · पिन को खींचकर सही जगह सेट करें'
+            : 'बिना इंटरनेट भी टैप कर सटीक जियोडेसिक क्षेत्रफल नापें'}
         </div>
       </div>
     </div>
   );
 }
+

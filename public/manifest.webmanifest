@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "Bhumi-AI 3D Master OS — भूमि नाप व बंटवारा",
+  "short_name": "Bhumi-AI 3D",
+  "description": "100% ऑफलाइन 3D भारतीय भूमि नाप, स्मार्ट पंचायत बंटवारा, दिशा-सूचक कंपास, प्लॉट कटिंग और यूनिट कन्वर्टर।",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#070c14",
+  "background_color": "#070c14",
+  "lang": "hi",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

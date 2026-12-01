@@ -36,10 +36,83 @@ export function sanitizeMultiCorner(mc: MultiCornerState): MultiCornerState {
 }
 
 export function sanitizeKhetState(khet: KhetState): KhetState {
-  const lengthFt = safePositive(khet.lengthFt, 220, 10, 50_000);
-  const widthFt = safePositive(khet.widthFt, 198, 10, 50_000);
-  const maxRoad = Math.max(0, Math.floor(widthFt * 0.45));
-  const maxKhal = Math.max(0, Math.floor(lengthFt * 0.25));
+  const lengthFt = safePositive(khet.lengthFt, 220, 5, 50_000);
+  const widthFt = safePositive(khet.widthFt, 198, 5, 50_000);
+  const cutDir =
+    khet.batwaraCutDir === 'deduct_length' ||
+    khet.batwaraCutDir === 'center_road' ||
+    khet.batwaraCutDir === 'deduct_width'
+      ? khet.batwaraCutDir
+      : 'deduct_width';
+  const maxRoad =
+    cutDir === 'deduct_length'
+      ? Math.max(0, Math.floor(lengthFt * 0.65))
+      : Math.max(0, Math.floor(widthFt * 0.65));
+  const maxSideRoad =
+    cutDir === 'deduct_length'
+      ? Math.max(0, Math.floor(widthFt * 0.5))
+      : Math.max(0, Math.floor(lengthFt * 0.5));
+  const maxKhal = Math.max(0, Math.floor(lengthFt * 0.35));
+  const shares = Math.round(safeNum(khet.shares, 2, 2, 50));
+
+  const validUnit = (u: unknown) =>
+    u === 'karam' || u === 'gaj' || u === 'ft' ? u : 'ft';
+
+  const dimUnit = validUnit(khet.dimUnit);
+  const roadUnit = validUnit(khet.roadUnit);
+  const khalUnit = validUnit(khet.khalUnit);
+  const sideRoadUnit = validUnit(khet.sideRoadUnit);
+
+  const batwaraLayoutMode =
+    khet.batwaraLayoutMode === 'front_parallel' ||
+    khet.batwaraLayoutMode === 'center_spine' ||
+    khet.batwaraLayoutMode === 'l_access'
+      ? khet.batwaraLayoutMode
+      : cutDir === 'center_road'
+        ? 'center_spine'
+        : 'front_parallel';
+
+  const khalPosition =
+    khet.khalPosition === 'parallel_with_road' ||
+    khet.khalPosition === 'width_edge' ||
+    khet.khalPosition === 'length_edge' ||
+    khet.khalPosition === 'opposite_edge'
+      ? khet.khalPosition
+      : 'parallel_with_road';
+
+  const batwaraSplitMode =
+    khet.batwaraSplitMode === 'custom_ratio' ||
+    khet.batwaraSplitMode === 'custom_km' ||
+    khet.batwaraSplitMode === 'equal'
+      ? khet.batwaraSplitMode
+      : 'equal';
+
+  const customRatios = Array.isArray(khet.customRatios)
+    ? khet.customRatios.slice(0, 50).map((r) => safeNum(r, 1, 0.05, 1000))
+    : undefined;
+
+  const customKanalMarla = Array.isArray(khet.customKanalMarla)
+    ? khet.customKanalMarla.slice(0, 50).map((item) => ({
+        kanal: safeNum(item?.kanal, 0, 0, 5000),
+        marla: safeNum(item?.marla, 0, 0, 1000),
+      }))
+    : undefined;
+
+  const brotherNames = Array.isArray(khet.brotherNames)
+    ? khet.brotherNames.slice(0, 50).map((n) => (typeof n === 'string' ? n.slice(0, 40) : ''))
+    : undefined;
+
+  const killaKhasraNo =
+    typeof khet.killaKhasraNo === 'string' ? khet.killaKhasraNo.slice(0, 80) : '';
+
+  const chauhaddi = khet.chauhaddi
+    ? {
+        north: typeof khet.chauhaddi.north === 'string' ? khet.chauhaddi.north.slice(0, 40) : '',
+        south: typeof khet.chauhaddi.south === 'string' ? khet.chauhaddi.south.slice(0, 40) : '',
+        east: typeof khet.chauhaddi.east === 'string' ? khet.chauhaddi.east.slice(0, 40) : '',
+        west: typeof khet.chauhaddi.west === 'string' ? khet.chauhaddi.west.slice(0, 40) : '',
+      }
+    : undefined;
 
   return {
     ...khet,
@@ -47,8 +120,23 @@ export function sanitizeKhetState(khet: KhetState): KhetState {
     widthFt,
     roadFt: safeNum(khet.roadFt, 20, 0, maxRoad),
     khalFt: safeNum(khet.khalFt, 0, 0, maxKhal),
+    sideRoadEnabled: Boolean(khet.sideRoadEnabled),
+    sideRoadFt: safeNum(khet.sideRoadFt, 11, 0, maxSideRoad),
     plotGaj: safePositive(khet.plotGaj, 200, 15, 25_000),
-    shares: Math.round(safeNum(khet.shares, 2, 2, 10)),
+    shares,
+    dimUnit,
+    roadUnit,
+    khalUnit,
+    sideRoadUnit,
+    batwaraCutDir: cutDir,
+    batwaraLayoutMode,
+    khalPosition,
+    batwaraSplitMode,
+    customRatios,
+    customKanalMarla,
+    brotherNames,
+    killaKhasraNo,
+    chauhaddi,
     multiCorner: sanitizeMultiCorner(khet.multiCorner),
   };
 }

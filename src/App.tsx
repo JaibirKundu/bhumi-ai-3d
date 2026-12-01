@@ -3,8 +3,8 @@ import {
   BookmarkPlus,
   Check,
   Copy,
+  Download,
   Globe2,
-  Loader2,
   Mic,
   MicOff,
   Send,
@@ -42,6 +42,13 @@ import {
   unitLabelHi,
 } from './utils/landMath';
 import {
+  buildPatwariParchiText,
+  computeBatwaraPlan,
+  formatCleanNum,
+  getKaramFeet,
+  getLayoutModeLabelHi,
+} from './utils/batwaraMath';
+import {
   buildWhatsAppUrl,
   hasNumbersOrDimensions,
   parseSmartQuery,
@@ -62,6 +69,8 @@ import {
   sanitizeMakanState,
   sanitizePlotState,
 } from './utils/autoGuard';
+import { loadLocalState, saveLocalState } from './utils/offlineManager';
+import { usePWAInstall } from './hooks/usePWAInstall';
 import { Stage3D } from './components/Stage3D';
 import { SatelliteMap } from './components/SatelliteMap';
 import { KhetPanel } from './components/KhetPanel';
@@ -71,8 +80,99 @@ import { SatDocsPanel } from './components/SatDocsPanel';
 import { UnitConverterPanel } from './components/UnitConverterPanel';
 import { GeminiAnswerCard, type GeminiAnswerState } from './components/GeminiAnswerCard';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { BatwaraBrotherCards } from './components/BatwaraBrotherCards';
+import { DigitalCompass } from './components/DigitalCompass';
 
 const STORAGE_KEY = 'bhumi_ai_saved_records_v1';
+const WORKSPACE_STORAGE_KEY = 'bhumi_ai_workspace_v1';
+
+interface SavedWorkspace {
+  stateId?: IndiaStateId;
+  marlaStd?: MarlaStandard;
+  compassRotationDeg?: number;
+  khet?: KhetState;
+  plot?: PlotState;
+  makan?: MakanState;
+}
+
+/**
+ * 100% Offline 0ms Hindi Land Knowledge Responder (zero network requests).
+ */
+function answerGeneralLandQueryOffline(
+  rawQuery: string,
+  marlaStd: MarlaStandard,
+  stateId: IndiaStateId,
+): { answer: string; note: string } {
+  const q = rawQuery.toLowerCase();
+  const stateStd = INDIA_STATE_STANDARDS[stateId] ?? INDIA_STATE_STANDARDS.haryana_punjab;
+
+  if (/(stamp|registry|रजिस्ट्री|स्टाम्प|स्टांप|collector|कलेक्टर|circle\s*rate|सर्किल\s*रेट)/.test(q)) {
+    return {
+      note: '0ms ऑफ़लाइन रजिस्ट्री व स्टाम्प नियम',
+      answer: [
+        'हरियाणा रजिस्ट्री व स्टाम्प ड्यूटी मानक दरें (ऑफ़लाइन गाइड):',
+        '- शहरी क्षेत्र (Urban / Municipal): पुरुष 7%, संयुक्त (Joint) 6%, महिला 5% स्टाम्प ड्यूटी।',
+        '- ग्रामीण क्षेत्र (Rural / Village): पुरुष 5%, संयुक्त 4%, महिला 3% स्टाम्प ड्यूटी।',
+        '- कलेक्टर रेट (Circle Rate) तहसील व गांव के अनुसार तय होता है — सटीक रजिस्ट्री खर्च निकालने के लिए "2. प्लॉट / रूड़ी" टैब में भाव (₹/गज़) डालें।',
+      ].join('\n'),
+    };
+  }
+
+  if (/(murabba|मुरब्बा|killa|किल्ला|दिशा|direction|east|west|north|south|पूर्व|पश्चिम|उत्तर|दक्षिण|karam|करम)/.test(q)) {
+    return {
+      note: '0ms ऑफ़लाइन मुरब्बाबंदी मानक',
+      answer: [
+        'हरियाणा / पंजाब मुरब्बाबंदी में 1 मानक किल्ले की असली दिशा व नाप:',
+        '- पूर्व से पश्चिम (East ↔ West): 220 फुट = 40 करम = 73.33 गज़ = 67.06 मीटर।',
+        '- उत्तर से दक्षिण (North ↔ South): 198 फुट = 36 करम = 66 गज़ = 60.35 मीटर।',
+        '- कुल रकबा: 43,560 वर्ग फुट = 4,840 वर्ग गज़ = 8 कनाल = 160 मरला = 1,440 सरसाही।',
+        '- 1 करम = 5.5 फुट (66 इंच = 1.676 मीटर) · 1 मुरब्बा = 25 किल्ले (25 एकड़)।',
+      ].join('\n'),
+    };
+  }
+
+  if (/(batwara|bantwara|बंटवारा|रास्ता|rasta|खाल|khal|तकसीम|taqseem|हिस्सा)/.test(q)) {
+    return {
+      note: '0ms ऑफ़लाइन पंचायत बंटवारा गाइड',
+      answer: [
+        'खेत बंटवारा (तकसीम) व रास्ता-खाल के पटवारी नियम:',
+        '- सबसे पहले पूरे खेत के कुल रकबे से साझा रास्ता (आमतौर पर 2 करम = 11 फुट या 3 करम = 16.5 फुट) व पानी खाल (½ या 1 करम) घटाया जाता है।',
+        '- बचे हुए शुद्ध रकबे को सभी भाइयों के हिस्से (बराबर, अनुपात, या कनाल-मरला) के अनुसार बांटा जाता है ताकि हर भाई को सीधा रास्ता व खाल मिले।',
+        '- तुरंत नक्शा व पर्ची बनाने के लिए "1. खेत → बंटवारा" टैब चुनें।',
+      ].join('\n'),
+    };
+  }
+
+  if (/(fard|फर्द|jamabandi|जमाबंदी|khasra|खसरा|khewat|खेवट|intkal|इंतकाल|girdawari|गिरदावरी|patwari|पटवारी)/.test(q)) {
+    return {
+      note: '0ms ऑफ़लाइन राजस्व रिकॉर्ड शब्दावली',
+      answer: [
+        'जमीन के प्रमुख पटवारी दस्तावेज़ (ऑफ़लाइन जानकारी):',
+        '- जमाबंदी / फर्द (Jamabandi): मालिकाना हक, खेवट नंबर, खतौनी और कुल रकबे (कनाल-मरला) का मुख्य रिकॉर्ड।',
+        '- खसरा / किल्ला नंबर: खेत के एक निश्चित टुकड़े (जैसे 12//4) की पहचान संख्या।',
+        '- गिरदावरी: हर छह महीने (रबी/खरीफ) में फसल व काश्तकार की एंट्री · इंतकाल (Mutation): खरीद/बंटवारे के बाद नाम चढ़ाना।',
+      ].join('\n'),
+    };
+  }
+
+  if (/(makan|मकान|house|construction|निर्माण|brick|ईंट|cement|सीमेंट|sariya|सरिया|wall|दीवार|plot|प्लॉट|rudi|रूड़ी|bigha|बीघा|kanal|कनाल|marla|मरला|acre|एकड़|land|जमीन|खेत|khet|gaj|गज|foot|फुट|meter|मीटर)/.test(q)) {
+    return {
+      note: `0ms ऑफ़लाइन मानक (${stateStd.shortLabelHi})`,
+      answer: [
+        `सक्रिय राज्य मानक: ${stateStd.labelHi} (1 मरला = ${marlaStd} वर्ग फुट · 1 करम = ${getKaramFeet(marlaStd)} फुट)।`,
+        '- सीधे नाप के लिए लिखें: "220 x 198 foot" या "40 karam x 36 karam"।',
+        '- प्लॉट कटिंग के लिए लिखें: "1 kille me 200 gaj ke kitne plot katenge"।',
+        '- राज्य इकाई जानने के लिए लिखें: "Rajasthan me 1 bigha kitne gaj ka hota hai" या "Odisha me 1 acre me kitne decimal"।',
+      ].join('\n'),
+    };
+  }
+
+  return {
+    note: 'ऑफ़लाइन भूमि सहायक',
+    answer:
+      'मैं केवल ज़मीन की नाप, खेत बंटवारा, प्लॉट, रूड़ी, मकान निर्माण, रजिस्ट्री और भारतीय भूमि इकाइयों से जुड़े सवालों के जवाब देता हूँ।',
+  };
+}
 
 interface SpeechRecognitionEventLike {
   results: ArrayLike<ArrayLike<{ transcript: string }>>;
@@ -106,14 +206,30 @@ const QUICK_QUERIES = [
 ];
 
 export default function App() {
-  const [stateId, setStateId] = useState<IndiaStateId>('haryana_punjab');
-  const [marlaStd, setMarlaStd] = useState<MarlaStandard>(272.25);
+  const savedWorkspace = useMemo(
+    () => loadLocalState<SavedWorkspace>(WORKSPACE_STORAGE_KEY, {}),
+    [],
+  );
+
+  const [stateId, setStateId] = useState<IndiaStateId>(
+    savedWorkspace.stateId && savedWorkspace.stateId in INDIA_STATE_STANDARDS
+      ? savedWorkspace.stateId
+      : 'haryana_punjab',
+  );
+  const [marlaStd, setMarlaStd] = useState<MarlaStandard>(
+    savedWorkspace.marlaStd === 225 ? 225 : 272.25,
+  );
+  const [compassRotationDeg, setCompassRotationDeg] = useState<number>(() => {
+    const raw = savedWorkspace.compassRotationDeg ?? 0;
+    return [0, 90, 180, 270].includes(raw) ? raw : 0;
+  });
   const [activeFolder, setActiveFolder] = useState<FolderId>('folderKhet');
   const [smartQuery, setSmartQuery] = useState('');
   const [queryNotice, setQueryNotice] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [iosInstallOpen, setIosInstallOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
   const [geminiState, setGeminiState] = useState<GeminiAnswerState>({
@@ -125,49 +241,71 @@ export default function App() {
     searchQueries: [],
   });
 
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const geminiAbortRef = useRef<AbortController | null>(null);
 
   // Folder 1: Khet State (Defaults to exact 1 Haryana Killa: 220 x 198 ft)
-  const [khet, setKhet] = useState<KhetState>({
-    lengthFt: 220,
-    widthFt: 198,
-    action: 'measure',
-    roadFt: 20,
-    khalFt: 0,
-    plotGaj: 200,
-    shares: 2,
-    multiCorner: buildDefaultMultiCorner(5),
+  const [khet, setKhet] = useState<KhetState>(() => {
+    const base: KhetState = {
+      lengthFt: 220,
+      widthFt: 198,
+      action: 'measure',
+      roadFt: 20,
+      khalFt: 0,
+      plotGaj: 200,
+      shares: 2,
+      dimUnit: 'ft',
+      roadUnit: 'ft',
+      khalUnit: 'ft',
+      sideRoadEnabled: false,
+      sideRoadFt: 11,
+      sideRoadUnit: 'karam',
+      batwaraCutDir: 'deduct_width',
+      batwaraLayoutMode: 'front_parallel',
+      khalPosition: 'parallel_with_road',
+      batwaraSplitMode: 'equal',
+      customRatios: [1, 1],
+      brotherNames: ['', ''],
+      killaKhasraNo: '',
+      multiCorner: buildDefaultMultiCorner(5),
+    };
+    return savedWorkspace.khet ? sanitizeKhetState({ ...base, ...savedWorkspace.khet }) : base;
   });
 
   // Folder 2: Plot & Rudi State
-  const [plot, setPlot] = useState<PlotState>({
-    shape: 'rect',
-    unit: 'ft',
-    length: 60,
-    width: 30,
-    north: 62,
-    south: 58,
-    east: 32,
-    west: 28,
-    diagonal: 0,
-    ratePerGaj: 18000,
-    buyerType: 'female',
-    isUrban: true,
-    wallHeightFt: 6,
-    wallThicknessIn: 9,
-    showWall3D: true,
+  const [plot, setPlot] = useState<PlotState>(() => {
+    const base: PlotState = {
+      shape: 'rect',
+      unit: 'ft',
+      length: 60,
+      width: 30,
+      north: 62,
+      south: 58,
+      east: 32,
+      west: 28,
+      diagonal: 0,
+      ratePerGaj: 18000,
+      buyerType: 'female',
+      isUrban: true,
+      wallHeightFt: 6,
+      wallThicknessIn: 9,
+      showWall3D: true,
+    };
+    return savedWorkspace.plot ? sanitizePlotState({ ...base, ...savedWorkspace.plot }) : base;
   });
 
   // Folder 3: Makan State
-  const [makan, setMakan] = useState<MakanState>({
-    plotLengthFt: 50,
-    plotWidthFt: 30,
-    floors: 2,
-    coveragePct: 75,
-    quality: 'medium',
-    frontSetbackFt: 8,
-    hasMumty: true,
+  const [makan, setMakan] = useState<MakanState>(() => {
+    const base: MakanState = {
+      plotLengthFt: 50,
+      plotWidthFt: 30,
+      floors: 2,
+      coveragePct: 75,
+      quality: 'medium',
+      frontSetbackFt: 8,
+      hasMumty: true,
+    };
+    return savedWorkspace.makan ? sanitizeMakanState({ ...base, ...savedWorkspace.makan }) : base;
   });
 
   // Folder 4: Satellite Map State (Default: Rohtak, Haryana agricultural belt)
@@ -191,6 +329,18 @@ export default function App() {
   const [savedRecords, setSavedRecords] = useState<SavedRecord[]>(() =>
     loadSafeRecords(STORAGE_KEY),
   );
+
+  // Persist complete offline workspace automatically in localStorage
+  useEffect(() => {
+    saveLocalState<SavedWorkspace>(WORKSPACE_STORAGE_KEY, {
+      stateId,
+      marlaStd,
+      compassRotationDeg,
+      khet,
+      plot,
+      makan,
+    });
+  }, [stateId, marlaStd, compassRotationDeg, khet, plot, makan]);
 
   // Synchronized State Preset <-> Village/HSVP Marla toggle
   const handleSelectState = (nextStateId: IndiaStateId) => {
@@ -238,6 +388,11 @@ export default function App() {
         khet.plotGaj,
       ),
     [khet.lengthFt, khet.widthFt, khet.action, khet.roadFt, khet.khalFt, khet.plotGaj],
+  );
+
+  const batwaraPlan = useMemo(
+    () => computeBatwaraPlan(khet, marlaStd),
+    [khet, marlaStd],
   );
 
   const plotComputedFt = useMemo(() => {
@@ -332,14 +487,34 @@ export default function App() {
       }
 
       if (khet.action === 'bantwara') {
-        const netArea = computeAreaBreakdown(khetCutting.netSqFt, marlaStd);
-        const shareSqFt = khetCutting.netSqFt / Math.max(2, khet.shares);
-        const shareArea = computeAreaBreakdown(shareSqFt, marlaStd);
+        const plan = batwaraPlan;
+        const netArea = computeAreaBreakdown(plan.netSqFt, marlaStd);
+        const isCustom = plan.splitMode !== 'equal';
+        const firstBrother = plan.brothers[0];
+        const shareArea = firstBrother?.breakdown ?? computeAreaBreakdown(plan.netSqFt / plan.shares, marlaStd);
         const sharePatwari = formatPatwariString(shareArea);
-        const shareLocal = isRegionalState ? formatAreaForState(shareSqFt, stateId) : sharePatwari;
-        const headline = `प्रति हिस्सा (${khet.shares} भाई): ${shareLocal}`;
-        const subline = `रास्ता (${khet.roadFt} ft) व खाल (${khet.khalFt} ft) घटाकर प्रति हिस्सा ${shareArea.sqGaj.toFixed(1)} वर्ग गज़ · कुल शुद्ध रकबा ${isRegionalState ? formatAreaForState(netArea.sqFt, stateId) : formatPatwariString(netArea)}`;
-        const speechText = `${khet.roadFt} फुट रास्ता घटाकर ${khet.shares} भाइयों के बंटवारे में हर हिस्से में ${shareLocal}, यानी ${shareArea.sqGaj.toFixed(0)} वर्ग गज जमीन आएगी।`;
+        const shareLocal = isRegionalState
+          ? formatAreaForState(shareArea.sqFt, stateId)
+          : sharePatwari;
+        const dirLabel = getLayoutModeLabelHi(plan.layoutMode);
+        const roadKaram = plan.roadFt / plan.karamFt;
+
+        const headline = isCustom
+          ? `कस्टम बंटवारा (${plan.shares} भाई): शुद्ध ${isRegionalState ? formatAreaForState(netArea.sqFt, stateId) : formatPatwariString(netArea)}`
+          : `प्रति हिस्सा (${plan.shares} भाई): ${shareLocal}`;
+
+        const sideTag =
+          plan.sideRoadEnabled && plan.sideRoadFt > 0
+            ? ` + साइड गली (${formatCleanNum(plan.sideRoadFt, 1)} ft)`
+            : '';
+
+        const subline = isCustom
+          ? `${dirLabel} · रास्ता ${formatCleanNum(plan.roadFt, 1)} ft (${formatCleanNum(roadKaram, 1)} करम)${sideTag} · ${firstBrother?.label ?? 'हिस्सा 1'}: ${shareArea.sqGaj.toFixed(1)} गज़ (${firstBrother?.sharePct.toFixed(1)}%)`
+          : `रास्ता (${formatCleanNum(plan.roadFt, 1)} ft / ${formatCleanNum(roadKaram, 1)} करम)${sideTag} व खाल (${formatCleanNum(plan.khalFt, 1)} ft) घटाकर प्रति हिस्सा ${shareArea.sqGaj.toFixed(2)} वर्ग गज़ · कुल शुद्ध रकबा ${isRegionalState ? formatAreaForState(netArea.sqFt, stateId) : formatPatwariString(netArea)}`;
+
+        const speechText = isCustom
+          ? `${formatCleanNum(plan.roadFt, 1)} फुट रास्ता घटाकर ${plan.shares} भाइयों का कस्टम बंटवारा तैयार है। कुल शुद्ध जमीन ${netArea.sqGaj.toFixed(0)} वर्ग गज है।`
+          : `${formatCleanNum(plan.roadFt, 1)} फुट रास्ता घटाकर ${plan.shares} भाइयों के बंटवारे में हर हिस्से में ${shareLocal}, यानी ${shareArea.sqGaj.toFixed(0)} वर्ग गज जमीन आएगी।`;
 
         return {
           headline,
@@ -347,11 +522,19 @@ export default function App() {
           speechText,
           area: netArea,
           extraMetrics: [
-            { label: `1 हिस्सेदार (${khet.shares} में से)`, value: `${shareArea.sqGaj.toFixed(1)} गज़`, accent: 'emerald' },
-            { label: 'रास्ता + खाल रकबा', value: `${((khetCutting.roadSqFt + khetCutting.khalSqFt) / 9).toFixed(1)} गज़`, accent: 'amber' },
+            {
+              label: isCustom ? `${firstBrother?.label ?? 'हिस्सा 1'} (${firstBrother?.sharePct.toFixed(0)}%)` : `1 हिस्सेदार (${plan.shares} में से)`,
+              value: `${shareArea.sqGaj.toFixed(2)} गज़`,
+              accent: 'emerald',
+            },
+            {
+              label: 'कुल रास्ता + खाल कटौती',
+              value: `${(plan.totalDeductionSqFt / 9).toFixed(2)} गज़`,
+              accent: 'amber',
+            },
             { label: 'कुल शुद्ध रकबा', value: `${netArea.acres.toFixed(3)} एकड़`, accent: 'sky' },
           ],
-          shareReportText: `🧠 Bhumi-AI 3D खेत बंटवारा रिपोर्ट (${stdName})\nखेत: ${khet.lengthFt} × ${khet.widthFt} फुट\nरास्ता: ${khet.roadFt} फुट | खाल: ${khet.khalFt} फुट\nकुल हिस्सेदार: ${khet.shares}\nप्रति हिस्सा: ${shareLocal} (${shareArea.sqGaj.toFixed(1)} गज़)`,
+          shareReportText: buildPatwariParchiText(plan, khet, marlaStd),
         };
       }
 
@@ -499,7 +682,7 @@ export default function App() {
       ],
       shareReportText: `🧠 Bhumi-AI 3D सैटेलाइट मैप नाप रिपोर्ट (${stdName})\nचिन्हित कोने: ${satMap.points.length}\nपटवारी रकबा: ${patwari}${regionalTag(area.sqFt)}\nएकड़: ${area.acres.toFixed(4)} | वर्ग गज़: ${area.sqGaj.toFixed(1)} | वर्ग फुट: ${Math.round(area.sqFt)}\nबाउंड्री परिमाप: ${geo.perimeterFt.toFixed(1)} फुट`,
     };
-  }, [activeFolder, converterAreaSqFt, converterLengthFt, khet, khetCutting, makan, marlaStd, mcResult, plot, plotComputedFt, satMap.points, stateId]);
+  }, [activeFolder, batwaraPlan, converterAreaSqFt, converterLengthFt, khet, khetCutting, makan, marlaStd, mcResult, plot, plotComputedFt, satMap.points, stateId]);
 
   // Build 3D Stage configuration object (with live State Local Unit readout in HUD)
   const stage3DConfig: Stage3DConfig = useMemo(() => {
@@ -513,8 +696,14 @@ export default function App() {
         hudTitle = `टेढ़ा खेत (${khet.multiCorner.corners} कोने) 3D`;
         hudDims = `परिमाप ${mcResult.perimeterFt.toFixed(0)} ft${isRegional ? ` · ${formatAreaForState(mcResult.totalSqFt, stateId)}` : ` · ${mcResult.triangles.length} त्रिकोण`}`;
       } else if (khet.action === 'bantwara') {
-        hudTitle = `खेत बंटवारा (${khet.shares} हिस्से) 3D`;
-        hudDims = `${khet.lengthFt}×${khet.widthFt} ft · रास्ता ${khet.roadFt} ft`;
+        const modeShort =
+          khet.batwaraLayoutMode === 'center_spine'
+            ? 'बीच से रास्ता+खाल'
+            : khet.batwaraLayoutMode === 'l_access'
+              ? 'L-Access'
+              : 'सीधा फ्रंट';
+        hudTitle = `पंचायत बंटवारा (${khet.shares} हिस्से · ${modeShort}) 3D`;
+        hudDims = `${formatCleanNum(khet.lengthFt, 1)}×${formatCleanNum(khet.widthFt, 1)} ft · रास्ता ${formatCleanNum(khet.roadFt, 1)} ft · खाल ${formatCleanNum(khet.khalFt, 1)} ft`;
       } else if (khet.action === 'cut_plots') {
         hudTitle = `प्लॉट कटिंग (${khetCutting.totalPlots} प्लॉट) 3D`;
         hudDims = `${khet.plotGaj} गज़/प्लॉट · गली ${khet.roadFt} ft`;
@@ -535,6 +724,7 @@ export default function App() {
 
     return {
       folder: activeFolder,
+      marlaStd,
       khet,
       plot,
       makan,
@@ -554,21 +744,18 @@ export default function App() {
         plotWidthFt: khetCutting.plotWidthFt,
         plotDepthFt: khetCutting.plotDepthFt,
       },
+      compassRotationDeg,
       hudTitle,
       hudDims,
     };
-  }, [activeFolder, khet, khetCutting, makan, mcResult, plot, plotComputedFt, stateId]);
+  }, [activeFolder, compassRotationDeg, khet, khetCutting, makan, marlaStd, mcResult, plot, plotComputedFt, stateId]);
 
-  // Smart AI Command execution:
-  // 1) ALL math, reverse-dimension, plot cutting, bantwara, house, unit & All-India State Q&A queries execute in 0ms locally (ZERO API call, ZERO spinner)
-  // 2) ONLY general-knowledge queries with NO numbers/dimensions call Gemini API + Google Search (with offline Auto-Guard)
-  const handleRunQuery = async (overrideQuery?: string, fromVoice = false) => {
+  // 100% OFFLINE 0ms Smart Command Execution (Zero external API/network blocking!)
+  const handleRunQuery = (overrideQuery?: string, fromVoice = false) => {
     const text = (overrideQuery ?? smartQuery).trim();
     if (!text) return;
     if (overrideQuery !== undefined) setSmartQuery(overrideQuery);
 
-    // Abort any earlier remote request
-    geminiAbortRef.current?.abort();
     setQueryNotice(null);
 
     // 1. 0ms Local JavaScript Smart Parser + Offline All-India State Standards Q&A
@@ -601,130 +788,46 @@ export default function App() {
         localActionNote: patch.customMessage,
       });
 
-      // Automatically speak Hindi answer when user used Voice ("बोलें")
       if (fromVoice) {
         speakHindi(patch.speechText || patch.instantHeadline);
       }
       return;
     }
 
-    // If query has numbers/dimensions that weren't recognized as a formula, give an instant local guidance card without calling external API
+    // 2. Unrecognized numeric query -> instant local format examples (0ms)
     if (hasNumbersOrDimensions(text)) {
+      const guide = [
+        'इस संख्या/नाप को सीधे इन आसान तरीकों से पूछें:',
+        '- राज्य मानक के लिए: "Rajasthan me 1 bigha kitne gaj ka hota hai" या "Odisha me 1 acre me kitne decimal"',
+        '- उल्टी नाप के लिए: "50 foot ki lambhai hai to 1 kanal me chodai kitni hogi"',
+        '- प्लॉट कटिंग के लिए: "1 kille me 200 gaj ke kitne plot katenge"',
+        '- सीधे क्षेत्रफल के लिए: "70 gaj x 30 gaj" या "40 karam x 36 karam"',
+      ].join('\n');
       setGeminiState({
         status: 'success',
         mode: 'instant',
         query: text,
-        answer: [
-          'इस संख्या/नाप को सीधे इन आसान तरीकों से पूछें:',
-          '- राज्य मानक के लिए: "Rajasthan me 1 bigha kitne gaj ka hota hai" या "Odisha me 1 acre me kitne decimal"',
-          '- उल्टी नाप के लिए: "50 foot ki lambhai hai to 1 kanal me chodai kitni hogi"',
-          '- प्लॉट कटिंग के लिए: "1 kille me 200 gaj ke kitne plot katenge"',
-          '- सीधे क्षेत्रफल के लिए: "70 gaj x 30 gaj" या "40 karam x 36 karam"',
-        ].join('\n'),
+        answer: guide,
         sources: [],
         searchQueries: [],
-        localActionNote: null,
+        localActionNote: '0ms ऑफ़लाइन गाइड',
       });
       return;
     }
 
-    // Self-Healing Offline Guard before calling remote Gemini API
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      const offlineMsg =
-        'आप अभी ऑफ़लाइन हैं — लेकिन सभी 0ms भूमि गणनाएं, 3D नक्शे और अखिल भारतीय राज्य मानक (राजस्थान, बिहार, ओडिशा, हरियाणा, यूपी) बिना इंटरनेट के भी 100% काम करते हैं।';
-      setGeminiState({
-        status: 'success',
-        mode: 'instant',
-        query: text,
-        answer: offlineMsg,
-        sources: [],
-        searchQueries: [],
-        localActionNote: 'ऑफ़लाइन ऑटो-गार्ड सक्रिय',
-      });
-      if (fromVoice) speakHindi(offlineMsg);
-      return;
-    }
-
-    // 2. General-knowledge query with NO numbers/dimensions -> call Gemini + Google Search
-    const controller = new AbortController();
-    geminiAbortRef.current = controller;
-
+    // 3. General land/property query -> 100% Offline Built-in Hindi Knowledge Base (0ms, zero fetch)
+    const offlineResp = answerGeneralLandQueryOffline(text, marlaStd, stateId);
     setGeminiState({
-      status: 'loading',
-      mode: 'gemini',
+      status: 'success',
+      mode: 'instant',
       query: text,
-      answer: '',
+      answer: offlineResp.answer,
       sources: [],
       searchQueries: [],
-      localActionNote: null,
+      localActionNote: offlineResp.note,
     });
-
-    try {
-      const res = await fetch('/api/gemini/bhumi-query', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          query: text,
-          marlaStd,
-          activeFolder,
-          localSummary: `${solution.headline} (${solution.subline})`,
-        }),
-      });
-
-      let data: {
-        answer?: string;
-        sources?: Array<{ title: string; uri: string }>;
-        searchQueries?: string[];
-        error?: string;
-      } = {};
-
-      try {
-        data = (await res.json()) as typeof data;
-      } catch {
-        data = { error: 'सर्वर से सही उत्तर नहीं मिला। कृपया दोबारा प्रयास करें।' };
-      }
-
-      if (!res.ok || !data.answer) {
-        setGeminiState({
-          status: 'error',
-          mode: 'gemini',
-          query: text,
-          answer: '',
-          sources: [],
-          searchQueries: [],
-          errorMessage:
-            data.error || 'इस समय ऑनलाइन जानकारी उपलब्ध नहीं हो सकी। कृपया थोड़ी देर बाद प्रयास करें।',
-          localActionNote: null,
-        });
-        return;
-      }
-
-      setGeminiState({
-        status: 'success',
-        mode: 'gemini',
-        query: text,
-        answer: data.answer,
-        sources: Array.isArray(data.sources) ? data.sources : [],
-        searchQueries: Array.isArray(data.searchQueries) ? data.searchQueries : [],
-        localActionNote: null,
-      });
-
-      if (fromVoice) {
-        speakHindi(data.answer.replace(/[*#•\-]/g, ' ').slice(0, 260));
-      }
-    } catch (err: unknown) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      setGeminiState({
-        status: 'error',
-        mode: 'gemini',
-        query: text,
-        answer: '',
-        sources: [],
-        searchQueries: [],
-        errorMessage: 'नेटवर्क या सर्वर से संपर्क नहीं हो सका। सभी 0ms लोकल गणनाएं अभी भी सक्रिय हैं।',
-        localActionNote: null,
-      });
+    if (fromVoice) {
+      speakHindi(offlineResp.answer.replace(/[*#•\-]/g, ' ').slice(0, 260));
     }
   };
 
@@ -860,25 +963,37 @@ export default function App() {
     );
   };
 
-  return (
-    <div className="min-h-screen bg-[#070c14] text-slate-100 flex flex-col">
-      {/* STRICT 3-ZONE TOP BAR CONTRACT */}
-      <header className="sticky top-0 z-50 bg-[#070c14]/95 border-b border-slate-800/90">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-line brand wordmark */}
-          <a
-            href="#top"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveFolder('folderKhet');
-            }}
-            className="text-base sm:text-lg font-extrabold tracking-tight text-emerald-400 whitespace-nowrap shrink-0"
-          >
-            Bhumi-AI 3D
-          </a>
+  const handleRotateCompass90 = () => {
+    setCompassRotationDeg((prev) => (prev + 90) % 360);
+  };
 
-          {/* Zone 2: 4 clean single-line navigation links */}
-          <nav className="hidden md:flex items-center gap-7 text-sm font-semibold">
+  return (
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#070c14] text-slate-100 flex flex-col">
+      {/* TOP BAR WITH 100% OFFLINE READY BADGE */}
+      <header className="sticky top-0 z-50 w-full max-w-full bg-[#070c14]/95 border-b border-slate-800/90">
+        <div className="max-w-[1360px] mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
+          {/* Zone 1: Brand wordmark + Green Offline-Ready Status Badge */}
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <a
+              href="#top"
+              onClick={(e) => {
+                e.preventDefault();
+                setActiveFolder('folderKhet');
+              }}
+              className="text-base sm:text-lg font-extrabold tracking-tight text-emerald-400 whitespace-nowrap shrink-0"
+            >
+              Bhumi-AI 3D
+            </a>
+            <span
+              className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-950/80 border border-emerald-500/60 text-emerald-300 text-[10.5px] sm:text-[11px] font-bold leading-tight"
+              title="सभी कैलकुलेटर, 3D नक्शा, कंपास और भारतीय मानक बिना इंटरनेट 0ms में चलते हैं"
+            >
+              🟢 100% ऑफलाइन तैयार (बिना नेट चलेगा)
+            </span>
+          </div>
+
+          {/* Zone 2: Clean single-line navigation links */}
+          <nav className="hidden lg:flex items-center gap-6 text-sm font-semibold">
             {FOLDERS.map((f) => (
               <button
                 key={f.id}
@@ -895,24 +1010,45 @@ export default function App() {
             ))}
           </nav>
 
-          {/* Zone 3: 1 Primary CTA */}
-          <button
-            type="button"
-            onClick={() => setShareOpen(true)}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Share2 className="w-3.5 h-3.5" />
-            <span>रिपोर्ट शेयर</span>
-          </button>
+          {/* Zone 3: Optional PWA Install + Primary Share CTA */}
+          <div className="flex items-center gap-2 shrink-0">
+            {!isInstalled && (isInstallable || isIOS) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (isInstallable) {
+                    void install();
+                  } else if (isIOS) {
+                    setIosInstallOpen(true);
+                  }
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">इंस्टॉल ऐप</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              className="flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>रिपोर्ट शेयर</span>
+            </button>
+          </div>
         </div>
       </header>
 
       {/* MAIN WORKSPACE CONTAINER */}
-      <main id="top" className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 py-4 space-y-4">
+      <main
+        id="top"
+        className="flex-1 max-w-[1360px] w-full mx-auto px-3 sm:px-6 py-3 sm:py-4 space-y-4 overflow-x-hidden"
+      >
         {/* WORKSPACE TOOLBAR: Smart AI Command Bar + All-India State Selector + Patwari/HSVP Toggle */}
-        <section className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-center">
+        <section className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-center w-full max-w-full">
           {/* Smart Hindi Command Bar */}
-          <div className="xl:col-span-6 flex items-center gap-2 bg-[#0f1724] border border-emerald-500/45 rounded-xl p-1.5">
+          <div className="xl:col-span-6 flex items-center gap-1.5 sm:gap-2 bg-[#0f1724] border border-emerald-500/45 rounded-xl p-1.5 min-w-0 w-full max-w-full">
             <input
               type="text"
               value={smartQuery}
@@ -921,13 +1057,13 @@ export default function App() {
                 if (e.key === 'Enter') handleRunQuery();
               }}
               placeholder="पूछें: 'Rajasthan me 1 bigha kitne gaj' या '1 किल्ले में 200 गज प्लॉट'"
-              className="flex-1 min-w-0 bg-transparent px-2.5 py-1.5 text-sm font-medium text-slate-100 placeholder:text-slate-500 focus:outline-none"
+              className="flex-1 min-w-0 bg-transparent px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-100 placeholder:text-slate-500 focus:outline-none"
             />
             <button
               type="button"
               onClick={handleToggleVoice}
               title="बोलकर पूछें (हिन्दी वॉइस)"
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 listening
                   ? 'bg-red-500 text-white'
                   : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
@@ -939,22 +1075,17 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleRunQuery()}
-              disabled={geminiState.status === 'loading'}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-70 text-slate-950 text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="flex items-center gap-1 sm:gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {geminiState.status === 'loading' ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Zap className="w-3.5 h-3.5" />
-              )}
-              <span>{geminiState.status === 'loading' ? 'खोज रहे…' : 'हल करें'}</span>
+              <Zap className="w-3.5 h-3.5" />
+              <span>हल करें</span>
             </button>
           </div>
 
           {/* All-India State Standards Dropdown + Rural/Patwari vs Urban/HSVP Toggle */}
-          <div className="xl:col-span-6 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div className="xl:col-span-6 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 min-w-0 w-full max-w-full">
             {/* State Selector Dropdown (All Indian States & UTs grouped by 7 Regions) */}
-            <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#0f1724] border border-slate-800 rounded-xl sm:w-[270px] shrink-0">
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#0f1724] border border-slate-800 rounded-xl sm:w-[270px] min-w-0 shrink-0">
               <Globe2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <select
                 aria-label="राज्य भूमि मानक चुनें (सभी भारतीय राज्य व UT)"
@@ -983,11 +1114,11 @@ export default function App() {
             </div>
 
             {/* Rural/Patwari vs Urban/HSVP Standard Segmented Control */}
-            <div className="flex-1 flex items-center gap-1 p-1 bg-[#0f1724] border border-slate-800 rounded-xl">
+            <div className="flex-1 min-w-0 flex items-center gap-1 p-1 bg-[#0f1724] border border-slate-800 rounded-xl">
               <button
                 type="button"
                 onClick={() => handleSelectMarlaStd(272.25)}
-                className={`flex-1 py-2 px-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`flex-1 py-2 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-bold transition-colors truncate cursor-pointer ${
                   marlaStd === 272.25
                     ? 'bg-slate-100 text-slate-950'
                     : 'text-slate-400 hover:text-slate-200'
@@ -998,7 +1129,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => handleSelectMarlaStd(225)}
-                className={`flex-1 py-2 px-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`flex-1 py-2 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-bold transition-colors truncate cursor-pointer ${
                   marlaStd === 225
                     ? 'bg-slate-100 text-slate-950'
                     : 'text-slate-400 hover:text-slate-200'
@@ -1060,8 +1191,8 @@ export default function App() {
           }}
         />
 
-        {/* Mobile 5-Folder Tabs (shown below md breakpoint) */}
-        <div className="grid grid-cols-5 gap-1 md:hidden">
+        {/* Mobile/Tablet 5-Folder Tabs (shown below lg breakpoint) */}
+        <div className="grid grid-cols-5 gap-1 lg:hidden w-full max-w-full">
           {FOLDERS.map((f) => (
             <button
               key={f.id}
@@ -1132,9 +1263,31 @@ export default function App() {
           </section>
         ) : (
         /* PRIMARY 2-COLUMN DESKTOP LAYOUT: 3D/MAP ANCHOR (LEFT) + ACTIVE FOLDER WORKSPACE (RIGHT) */
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* LEFT ANCHOR: Live 3D Stage OR Satellite Map + Instant Solution Banner */}
-          <div className="lg:col-span-7 space-y-4">
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start w-full max-w-full">
+          {/* LEFT ANCHOR: Live Digital Compass + 3D Stage OR Satellite Map + Instant Solution Banner */}
+          <div className="lg:col-span-7 space-y-4 min-w-0 w-full max-w-full">
+            {activeFolder !== 'folderSatDocs' && (
+              <DigitalCompass
+                rotationDeg={compassRotationDeg}
+                onRotate90={handleRotateCompass90}
+                karamFt={getKaramFeet(marlaStd)}
+                fieldLengthFt={
+                  activeFolder === 'folderKhet'
+                    ? khet.lengthFt
+                    : activeFolder === 'folderPlot'
+                      ? plotComputedFt.lengthFt
+                      : makan.plotLengthFt
+                }
+                fieldWidthFt={
+                  activeFolder === 'folderKhet'
+                    ? khet.widthFt
+                    : activeFolder === 'folderPlot'
+                      ? plotComputedFt.widthFt
+                      : makan.plotWidthFt
+                }
+              />
+            )}
+
             {activeFolder === 'folderSatDocs' ? (
               <ErrorBoundary compact scopeLabel="सैटेलाइट मैप">
                 <SatelliteMap
@@ -1166,13 +1319,13 @@ export default function App() {
             )}
 
             {/* INSTANT SOLUTION BANNER */}
-            <div className="bg-[#0f1724] border border-emerald-500/50 rounded-xl p-4">
+            <div className="bg-[#0f1724] border border-emerald-500/50 rounded-xl p-3.5 sm:p-4 w-full max-w-full overflow-hidden">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="text-lg sm:text-xl font-extrabold text-emerald-400 tracking-tight leading-snug">
+                  <div className="text-base sm:text-xl font-extrabold text-emerald-400 tracking-tight leading-snug break-words">
                     {solution.headline}
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">
+                  <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed break-words">
                     {solution.subline}
                   </p>
                 </div>
@@ -1205,12 +1358,12 @@ export default function App() {
               </div>
 
               {/* 3 High-Contrast Tabular KPI Readouts */}
-              <div className="grid grid-cols-3 gap-3 mt-4 pt-3 border-t border-slate-800">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 mt-4 pt-3 border-t border-slate-800">
                 {solution.extraMetrics.map((m) => (
-                  <div key={m.label}>
+                  <div key={m.label} className="min-w-0">
                     <div className="text-[11px] font-medium text-slate-400">{m.label}</div>
                     <div
-                      className={`text-sm sm:text-base font-mono tabular-nums font-extrabold mt-0.5 ${
+                      className={`text-sm sm:text-base font-mono tabular-nums font-extrabold mt-0.5 break-words ${
                         m.accent === 'emerald'
                           ? 'text-emerald-400'
                           : m.accent === 'amber'
@@ -1224,12 +1377,22 @@ export default function App() {
                 ))}
               </div>
             </div>
+
+            {/* INDIVIDUAL BROTHER PLOT CARDS (प्रत्येक भाई का पूरा हिसाब) — Right below main Batwara summary card */}
+            {activeFolder === 'folderKhet' && khet.action === 'bantwara' && (
+              <BatwaraBrotherCards plan={batwaraPlan} marlaStd={marlaStd} />
+            )}
           </div>
 
           {/* RIGHT WORKSPACE: Strictly 1 Active Folder Panel */}
-          <div className="lg:col-span-5">
+          <div className="lg:col-span-5 min-w-0 w-full max-w-full">
             {activeFolder === 'folderKhet' && (
-              <KhetPanel khet={khet} marlaStd={marlaStd} onChange={handleKhetChange} />
+              <KhetPanel
+                khet={khet}
+                marlaStd={marlaStd}
+                compassRotationDeg={compassRotationDeg}
+                onChange={handleKhetChange}
+              />
             )}
             {activeFolder === 'folderPlot' && (
               <PlotPanel plot={plot} marlaStd={marlaStd} onChange={handlePlotChange} />
@@ -1319,6 +1482,37 @@ export default function App() {
                 <span>WhatsApp पर भेजें</span>
               </a>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* iOS Safari Home-Screen Install Instructions Modal */}
+      {iosInstallOpen && (
+        <div
+          className="fixed inset-0 z-[1000] bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setIosInstallOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-[#0f1724] border border-slate-700 rounded-xl p-5 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+              <h3 className="text-sm font-bold text-emerald-400">
+                iPhone / iPad पर ऑफ़लाइन ऐप इंस्टॉल करें
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIosInstallOpen(false)}
+                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <ol className="list-decimal list-inside space-y-2 text-xs text-slate-200 leading-relaxed">
+              <li>नीचे Safari बार में <strong>Share (↑)</strong> आइकन पर टैप करें।</li>
+              <li>नीचे स्क्रॉल करके <strong>"Add to Home Screen"</strong> चुनें।</li>
+              <li>ऊपर दाईं ओर <strong>"Add"</strong> दबाएं — ऐप बिना इंटरनेट के भी चलेगा।</li>
+            </ol>
           </div>
         </div>
       )}

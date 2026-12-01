@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Box, Compass, Eye, RotateCcw } from 'lucide-react';
 import type { CameraPreset, Stage3DConfig } from '../types/bhumi';
+import { computeBatwaraPlan, formatCleanNum, getCompassEdgeDirs } from '../utils/batwaraMath';
 
 interface Stage3DProps {
   config: Stage3DConfig;
@@ -181,6 +182,14 @@ function createTextures(maxAniso: number) {
 
 type TextureSet = ReturnType<typeof createTextures>;
 
+function disposeMaterialSafe(m: THREE.Material) {
+  const map = (m as THREE.SpriteMaterial | THREE.MeshBasicMaterial).map;
+  if (map && map.userData?.disposable) {
+    map.dispose();
+  }
+  m.dispose();
+}
+
 function disposeGroup(group: THREE.Group) {
   while (group.children.length > 0) {
     const child = group.children[0];
@@ -191,12 +200,208 @@ function disposeGroup(group: THREE.Group) {
       }
       const mat = (obj as THREE.Mesh).material;
       if (Array.isArray(mat)) {
-        mat.forEach((m) => m.dispose());
+        mat.forEach(disposeMaterialSafe);
       } else if (mat) {
-        mat.dispose();
+        disposeMaterialSafe(mat);
       }
     });
   }
+}
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+/**
+ * Creates a crisp high-DPI floating 3D label Sprite for an individual brother's plot.
+ */
+function createPlotLabelSprite(
+  info: { name: string; karamDims: string; feetDims: string; kms: string },
+  colorHex: string,
+  compact: boolean,
+): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = compact ? 384 : 512;
+  canvas.height = compact ? 176 : 284;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    const w = canvas.width;
+    const h = canvas.height;
+    const pad = 8;
+
+    // Dark architectural card with plot-matched border
+    drawRoundedRect(ctx, pad, pad, w - pad * 2, h - pad * 2, 18);
+    ctx.fillStyle = 'rgba(6, 11, 22, 0.94)';
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = colorHex;
+    ctx.stroke();
+
+    // Top color bar inside card
+    ctx.save();
+    drawRoundedRect(ctx, pad + 3, pad + 3, w - (pad + 3) * 2, h - (pad + 3) * 2, 14);
+    ctx.clip();
+    ctx.fillStyle = colorHex;
+    ctx.fillRect(pad, pad, w - pad * 2, compact ? 14 : 18);
+    ctx.restore();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const shortName = info.name.length > 14 ? `${info.name.slice(0, 13)}…` : info.name;
+
+    if (compact) {
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 40px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(shortName, w / 2, 62);
+
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = '700 30px ui-monospace, SFMono-Regular, monospace';
+      ctx.fillText(info.karamDims, w / 2, 108);
+
+      ctx.fillStyle = '#fde047';
+      ctx.font = '800 34px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(info.kms, w / 2, 148);
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 44px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(shortName, w / 2, 66);
+
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = '800 38px ui-monospace, SFMono-Regular, monospace';
+      ctx.fillText(info.karamDims, w / 2, 126);
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '700 30px ui-monospace, SFMono-Regular, monospace';
+      ctx.fillText(info.feetDims, w / 2, 174);
+
+      ctx.fillStyle = '#fde047';
+      ctx.font = '800 44px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(info.kms, w / 2, 232);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.userData = { disposable: true };
+  tex.needsUpdate = true;
+
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(mat);
+  sprite.renderOrder = 20;
+  return sprite;
+}
+
+/**
+ * Creates a crisp 3D floating pill Sprite for Road width or Water Khal width labels.
+ */
+function createStripBadgeSprite(text: string, variant: 'road' | 'khal'): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 460;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    const w = canvas.width;
+    const h = canvas.height;
+    drawRoundedRect(ctx, 6, 6, w - 12, h - 12, 22);
+    ctx.fillStyle = variant === 'road' ? 'rgba(15, 23, 42, 0.94)' : 'rgba(8, 47, 73, 0.95)';
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = variant === 'road' ? '#f59e0b' : '#38bdf8';
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = variant === 'road' ? '#fde68a' : '#e0f2fe';
+    ctx.font = '800 36px ui-monospace, SFMono-Regular, "Segoe UI", sans-serif';
+    ctx.fillText(text, w / 2, h / 2 + 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.userData = { disposable: true };
+  tex.needsUpdate = true;
+
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(mat);
+  sprite.renderOrder = 22;
+  return sprite;
+}
+
+/**
+ * Creates a crisp 3D cardinal direction marker Sprite (उत्तर N, दक्षिण S, पूर्व E, पश्चिम W)
+ * placed along the 4 outer edges of the Killa in 3D space.
+ */
+function createCompassEdgeSprite(text: string, accentHex: string): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 360;
+  canvas.height = 84;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    drawRoundedRect(ctx, 6, 6, 348, 72, 18);
+    ctx.fillStyle = 'rgba(7, 12, 20, 0.92)';
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = accentHex;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = accentHex;
+    ctx.font = '800 34px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(text, 180, 44);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.userData = { disposable: true };
+  tex.needsUpdate = true;
+
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(mat);
+  sprite.renderOrder = 18;
+  return sprite;
 }
 
 /**
@@ -407,8 +612,8 @@ function buildSceneContent(root: THREE.Group, config: Stage3DConfig, textures: T
     const usableL = Math.max(1, sL - khalS);
     const usableW = Math.max(1, sW - roadS);
 
-    // Water Khal channel on right edge (+X)
-    if (khalS > 0.15) {
+    // Water Khal channel on right edge (+X) for non-bantwara modes (bantwara renders its own exact geometry below)
+    if (khet.action !== 'bantwara' && khalS > 0.15) {
       const khalX = sL / 2 - khalS / 2;
       const bankGeo = new THREE.BoxGeometry(khalS + 0.22, 0.38, sW);
       const bankMat = new THREE.MeshStandardMaterial({ color: 0x52483c, roughness: 0.9 });
@@ -429,48 +634,172 @@ function buildSceneContent(root: THREE.Group, config: Stage3DConfig, textures: T
 
     // Action-specific 3D overlay
     if (khet.action === 'bantwara') {
-      // Road along front edge (+Z)
-      if (roadS > 0.15) {
-        const roadMesh = new THREE.Mesh(
-          new THREE.BoxGeometry(usableL, 0.28, roadS),
-          new THREE.MeshStandardMaterial({ map: textures.road, roughness: 0.78, metalness: 0.06 }),
+      const plan = computeBatwaraPlan(khet, config.marlaStd);
+      const to3dX = (ftX: number) => -sL / 2 + ftX * scale;
+      const to3dZ = (ftY: number) => -sW / 2 + ftY * scale;
+
+      const bankMat = new THREE.MeshStandardMaterial({ color: 0x52483c, roughness: 0.9 });
+      const waterMat = new THREE.MeshStandardMaterial({
+        map: textures.water,
+        roughness: 0.16,
+        metalness: 0.25,
+      });
+      const roadMat = new THREE.MeshStandardMaterial({
+        map: textures.road,
+        roughness: 0.78,
+        metalness: 0.06,
+      });
+
+      const hasParallelKhal = plan.khalFt > 0 && plan.khalPosition === 'parallel_with_road';
+
+      // Render ALL Water Khal channels + floating width badges
+      for (const kRect of plan.khalRects) {
+        const kw = Math.max(0.18, kRect.widthFt * scale);
+        const kh = Math.max(0.18, kRect.heightFt * scale);
+        const kx = to3dX(kRect.x + kRect.widthFt / 2);
+        const kz = to3dZ(kRect.y + kRect.heightFt / 2);
+
+        const bank = new THREE.Mesh(
+          new THREE.BoxGeometry(kw + 0.14, 0.38, kh + 0.14),
+          bankMat,
         );
-        roadMesh.position.set(-khalS / 2, 0.42, sW / 2 - roadS / 2);
-        roadMesh.receiveShadow = true;
-        root.add(roadMesh);
+        bank.position.set(kx, 0.36, kz);
+        root.add(bank);
+
+        const waterMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(Math.max(0.12, kw), 0.36, Math.max(0.12, kh)),
+          waterMat,
+        );
+        waterMesh.position.set(kx, 0.43, kz);
+        root.add(waterMesh);
+
+        // Label Water Khal directly on channel (skip duplicate second spine channel)
+        if (kRect.id !== 'khal-spine-bottom') {
+          const khalBadgeText =
+            kRect.id === 'khal-spine-top'
+              ? `खाल ${formatCleanNum(plan.khalFt, 1)} ft (${formatCleanNum(plan.khalFt / plan.karamFt, 1)} करम)`
+              : kRect.label;
+          const khalSprite = createStripBadgeSprite(khalBadgeText, 'khal');
+          khalSprite.scale.set(4.5, 0.92, 1);
+          const offX =
+            kRect.orientation === 'horizontal' && hasParallelKhal ? kw * 0.24 : 0;
+          const offZ =
+            kRect.orientation === 'vertical' && hasParallelKhal ? kh * 0.24 : 0;
+          khalSprite.position.set(kx + offX, 1.08, kz + offZ);
+          root.add(khalSprite);
+        }
       }
 
-      const shares = Math.max(2, Math.min(10, khet.shares));
-      const sliceW = usableL / shares;
-      const shareColors = [
-        0x10b981, 0x38bdf8, 0xf59e0b, 0xa78bfa, 0xf472b6, 0x2dd4bf, 0xfb923c, 0x60a5fa, 0x84cc16,
-        0xe879f9,
-      ];
+      // Render ALL Road / Gali segments + floating width badges
+      for (const rRect of plan.roadRects) {
+        const rw = Math.max(0.2, rRect.widthFt * scale);
+        const rh = Math.max(0.2, rRect.heightFt * scale);
+        const rx = to3dX(rRect.x + rRect.widthFt / 2);
+        const rz = to3dZ(rRect.y + rRect.heightFt / 2);
 
-      for (let i = 0; i < shares; i++) {
-        const sx = -sL / 2 + sliceW * (i + 0.5);
-        const sz = -roadS / 2;
+        const roadMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(rw, 0.28, rh),
+          roadMat,
+        );
+        roadMesh.position.set(rx, 0.42, rz);
+        roadMesh.receiveShadow = true;
+        root.add(roadMesh);
+
+        const roadSprite = createStripBadgeSprite(rRect.label, 'road');
+        roadSprite.scale.set(4.4, 0.92, 1);
+        const offX =
+          rRect.orientation === 'horizontal' && hasParallelKhal ? -rw * 0.22 : 0;
+        const offZ =
+          rRect.orientation === 'vertical' && hasParallelKhal ? -rh * 0.22 : 0;
+        roadSprite.position.set(rx + offX, 1.08, rz + offZ);
+        root.add(roadSprite);
+      }
+
+      const dividerMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+      const pinGeo = new THREE.CylinderGeometry(0.035, 0.035, 1, 6);
+      const dotGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.06, 10);
+      const compactLabels = plan.brothers.length > 10;
+
+      // Render all 2..50 brother plots at exact proportional coordinates + floating 3D labels
+      for (let i = 0; i < plan.brothers.length; i++) {
+        const b = plan.brothers[i];
+        const pw = Math.max(0.12, b.spanXFt * scale);
+        const ph = Math.max(0.12, b.spanYFt * scale);
+        const gap = plan.brothers.length > 14 ? 0.06 : 0.14;
+        const px = to3dX(b.x + b.spanXFt / 2);
+        const pz = to3dZ(b.y + b.spanYFt / 2);
+
         const parcel = new THREE.Mesh(
-          new THREE.BoxGeometry(Math.max(0.2, sliceW - 0.22), 0.32, Math.max(0.2, usableW - 0.22)),
+          new THREE.BoxGeometry(Math.max(0.08, pw - gap), 0.32, Math.max(0.08, ph - gap)),
           new THREE.MeshStandardMaterial({
-            color: shareColors[i % shareColors.length],
+            color: b.colorInt,
             roughness: 0.65,
             metalness: 0.08,
           }),
         );
-        parcel.position.set(sx, 0.44, sz);
+        parcel.position.set(px, 0.44, pz);
         parcel.castShadow = true;
         parcel.receiveShadow = true;
         root.add(parcel);
 
-        // Raised white boundary divider ridge between shares
-        if (i > 0) {
-          const divider = new THREE.Mesh(
-            new THREE.BoxGeometry(0.14, 0.44, usableW),
-            new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 }),
+        // Crisp floating 3D label on top of each brother's plot (up to 24 plots for readability)
+        if (plan.brothers.length <= 24) {
+          const lenK = formatCleanNum(b.spanXFt / plan.karamFt, 1);
+          const widK = formatCleanNum(b.spanYFt / plan.karamFt, 1);
+          const lenF = formatCleanNum(b.spanXFt, 1);
+          const widF = formatCleanNum(b.spanYFt, 1);
+
+          const labelSprite = createPlotLabelSprite(
+            {
+              name: b.label,
+              karamDims: `${lenK} × ${widK} करम`,
+              feetDims: `${lenF} × ${widF} ft`,
+              kms: b.compactKms,
+            },
+            b.colorHex,
+            compactLabels,
           );
-          divider.position.set(-sL / 2 + sliceW * i, 0.46, sz);
-          root.add(divider);
+
+          const spriteW = compactLabels
+            ? Math.min(3.4, Math.max(1.9, pw * 0.92))
+            : Math.min(5.9, Math.max(3.3, Math.min(pw * 0.9, Math.max(pw, ph) * 0.62)));
+          const aspect = compactLabels ? 384 / 176 : 512 / 284;
+          const spriteH = spriteW / aspect;
+          const stemH = compactLabels ? 0.6 : 0.85;
+
+          const pinMat = new THREE.MeshBasicMaterial({ color: b.colorInt });
+          const pin = new THREE.Mesh(pinGeo, pinMat);
+          pin.scale.set(1, stemH, 1);
+          pin.position.set(px, 0.6 + stemH / 2, pz);
+          root.add(pin);
+
+          const dot = new THREE.Mesh(dotGeo, pinMat);
+          dot.position.set(px, 0.62, pz);
+          root.add(dot);
+
+          labelSprite.scale.set(spriteW, spriteH, 1);
+          labelSprite.position.set(px, 0.6 + stemH + spriteH * 0.5, pz);
+          root.add(labelSprite);
+        }
+
+        // Raised white Patwari boundary divider ridges between adjacent plots
+        if (b.row === 'left_stack' || (plan.layoutMode === 'front_parallel' && plan.cutDir === 'deduct_length')) {
+          if (b.y > plan.usableOriginYFt + 0.05) {
+            const divider = new THREE.Mesh(new THREE.BoxGeometry(pw, 0.44, 0.1), dividerMat);
+            divider.position.set(px, 0.46, to3dZ(b.y));
+            root.add(divider);
+          }
+        } else {
+          if (b.x > plan.usableOriginXFt + 0.05) {
+            const divider = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.44, ph), dividerMat);
+            divider.position.set(to3dX(b.x), 0.46, pz);
+            root.add(divider);
+          }
+          if (b.row === 'front_row' && b.y > plan.usableOriginYFt + 0.05) {
+            const hDiv = new THREE.Mesh(new THREE.BoxGeometry(pw, 0.44, 0.1), dividerMat);
+            hDiv.position.set(px, 0.46, to3dZ(b.y));
+            root.add(hDiv);
+          }
         }
       }
     } else if (khet.action === 'cut_plots') {
@@ -574,6 +903,22 @@ function buildSceneContent(root: THREE.Group, config: Stage3DConfig, textures: T
       ],
       1.05,
     );
+
+    // 4-Side 3D Digital Compass Edge Markers (dynamically rotate with 90° Killa rotation)
+    const edgeDirs = getCompassEdgeDirs(config.compassRotationDeg ?? 0);
+    const edgeMarkers: Array<{ text: string; color: string; x: number; z: number }> = [
+      { text: edgeDirs.top, color: '#34d399', x: 0, z: -sW / 2 - 1.8 },
+      { text: edgeDirs.bottom, color: '#cbd5e1', x: 0, z: sW / 2 + 1.8 },
+      { text: edgeDirs.right, color: '#fbbf24', x: sL / 2 + 2.2, z: 0 },
+      { text: edgeDirs.left, color: '#38bdf8', x: -sL / 2 - 2.2, z: 0 },
+    ];
+    edgeMarkers.forEach((em) => {
+      const sp = createCompassEdgeSprite(em.text, em.color);
+      sp.scale.set(3.5, 0.82, 1);
+      sp.position.set(em.x, 1.05, em.z);
+      root.add(sp);
+    });
+
     addPerimeterTrees(root, sL / 2, sW / 2);
     return;
   }

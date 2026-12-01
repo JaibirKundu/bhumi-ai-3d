@@ -55,18 +55,30 @@ export function computeAreaBreakdown(rawSqFt: number, marlaStd: MarlaStandard): 
   const kanalsTotal = sqFt / kanalSqFt;
   const marlasTotal = sqFt / marlaStd;
 
-  // Decompose into Killa, Kanal, Marla, Sarsahi (1 Marla = 9 Sarsahi)
-  const totalSarsahi = Math.round((sqFt / marlaStd) * 9);
-  const sarsahiPerMarla = 9;
-  const sarsahiPerKanal = 20 * 9; // 180
-  const sarsahiPerKilla = 8 * 180; // 1440
+  // Strict Patwari decomposition: 1 Killa = 8 Kanal, 1 Kanal = 20 Marla, 1 Marla = 9 Sarsahi
+  // Rollover rule: if remaining Sarsahi >= 8.995, roll over +1 Marla and set Sarsahi = 0;
+  // if Marla >= 20, roll over +1 Kanal; if Kanal >= 8, roll over +1 Killa.
+  const rawSarsahi = (sqFt / marlaStd) * 9;
+  let totalMarlas = Math.floor(rawSarsahi / 9);
+  let remSarsahi = rawSarsahi - totalMarlas * 9;
 
-  const killaPart = Math.floor(totalSarsahi / sarsahiPerKilla);
-  const remAfterKilla = totalSarsahi % sarsahiPerKilla;
-  const kanalPart = Math.floor(remAfterKilla / sarsahiPerKanal);
-  const remAfterKanal = remAfterKilla % sarsahiPerKanal;
-  const marlaPart = Math.floor(remAfterKanal / sarsahiPerMarla);
-  const sarsahiPart = remAfterKanal % sarsahiPerMarla;
+  if (remSarsahi >= 8.995) {
+    totalMarlas += 1;
+    remSarsahi = 0;
+  } else if (remSarsahi < 0.005) {
+    remSarsahi = 0;
+  }
+
+  const nearestIntSarsahi = Math.round(remSarsahi);
+  const sarsahiPart =
+    Math.abs(remSarsahi - nearestIntSarsahi) < 0.01
+      ? nearestIntSarsahi
+      : Number(remSarsahi.toFixed(2));
+
+  const totalKanals = Math.floor(totalMarlas / 20);
+  const marlaPart = totalMarlas % 20;
+  const killaPart = Math.floor(totalKanals / 8);
+  const kanalPart = totalKanals % 8;
 
   // Suppress unused variable warning for clarity
   void killaSqFt;
@@ -94,7 +106,10 @@ export function formatPatwariString(area: AreaBreakdown): string {
   if (area.kanalPart > 0) parts.push(`${area.kanalPart} कनाल`);
   if (area.marlaPart > 0) parts.push(`${area.marlaPart} मरला`);
   if (area.sarsahiPart > 0 || parts.length === 0) {
-    parts.push(`${area.sarsahiPart} सरसाही`);
+    const sStr = Number.isInteger(area.sarsahiPart)
+      ? String(area.sarsahiPart)
+      : area.sarsahiPart.toFixed(2).replace(/\.?0+$/, '');
+    parts.push(`${sStr} सरसाही`);
   }
   return parts.join(', ');
 }

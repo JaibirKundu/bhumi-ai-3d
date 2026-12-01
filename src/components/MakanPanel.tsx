@@ -1,5 +1,6 @@
 import type { HouseQuality, MakanState } from '../types/bhumi';
 import { computeMakanEstimate, formatINR } from '../utils/landMath';
+import { MultiUnitStrip } from './MultiUnitStrip';
 
 interface MakanPanelProps {
   makan: MakanState;
@@ -18,19 +19,19 @@ export function MakanPanel({ makan, onChange }: MakanPanelProps) {
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 w-full max-w-full overflow-hidden min-w-0">
       {/* 3D House Configuration */}
-      <div className="bg-[#0f1724] border border-slate-800 rounded-xl p-4">
-        <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-800">
+      <div className="bg-[#0f1724] border border-slate-800 rounded-xl p-3 sm:p-4 w-full max-w-full overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-800">
           <h2 className="text-sm font-bold text-sky-400">3D मकान नक्शा व निर्माण बजट</h2>
           <span className="text-[11px] font-mono text-slate-400">
             {(est.plotSqFt / 9).toFixed(0)} गज़ प्लॉट
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 mb-3">
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+          <div className="min-w-0 space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-400">
               प्लॉट गहराई / लंबाई (फुट)
             </label>
             <input
@@ -41,9 +42,10 @@ export function MakanPanel({ makan, onChange }: MakanPanelProps) {
               onChange={(e) => update({ plotLengthFt: Math.max(15, Number(e.target.value)) })}
               className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
             />
+            <MultiUnitStrip feet={makan.plotLengthFt} karamFt={5.5} compact />
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1">
+          <div className="min-w-0 space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-400">
               प्लॉट फ्रंट / चौड़ाई (फुट)
             </label>
             <input
@@ -54,6 +56,7 @@ export function MakanPanel({ makan, onChange }: MakanPanelProps) {
               onChange={(e) => update({ plotWidthFt: Math.max(12, Number(e.target.value)) })}
               className="w-full px-3 py-2 rounded-lg bg-[#070c14] border border-slate-700 text-sm font-mono font-bold text-slate-100 focus:border-emerald-500 focus:outline-none"
             />
+            <MultiUnitStrip feet={makan.plotWidthFt} karamFt={5.5} compact />
           </div>
         </div>
 
