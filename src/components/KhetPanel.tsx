@@ -34,7 +34,9 @@ import { ChaturbhujMap2D } from './ChaturbhujMap2D';
 import { MultiUnitStrip } from './MultiUnitStrip';
 import { NumericInput } from './NumericInput';
 import { DEFAULT_CHATURBHUJ, solveChaturbhuj } from '../utils/patwariMathEngine';
+import { MurabbaLockedPresets } from './MurabbaLockedPresets';
 import {
+
   AlertTriangle,
   Calculator,
   ChevronDown,
@@ -437,7 +439,14 @@ export function KhetPanel({
   );
 
   return (
-    <div className="space-y-4 w-full max-w-full overflow-hidden min-w-0">
+    <div className="space-y-4 w-full max-w-full overflow-hidden min-w-0">    
+      <MurabbaLockedPresets
+        lengthFt={khet.lengthFt}
+        widthFt={khet.widthFt}
+        marlaStd={marlaStd}
+        onChange={(lengthFt, widthFt) => update({ lengthFt, widthFt })}
+      />
+
       {/* Mode selector */}
       <div className="bg-[#0f1724] border border-slate-800 rounded-xl p-3 sm:p-4 w-full max-w-full overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-800">
