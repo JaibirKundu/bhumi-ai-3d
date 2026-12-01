@@ -49,10 +49,11 @@ import {
   stopSpeaking,
 } from './utils/smartBrain';
 import {
-  INDIA_STATE_LIST,
+  INDIA_STATE_GROUPS,
   INDIA_STATE_STANDARDS,
   type IndiaStateId,
   formatAreaForState,
+  isNonHaryanaRegionalState,
 } from './utils/indiaStandards';
 import {
   loadSafeRecords,
@@ -97,11 +98,11 @@ const FOLDERS: Array<{ id: FolderId; label: string; shortLabel: string }> = [
 ];
 
 const QUICK_QUERIES = [
-  'Rajasthan me 1 bigha kitne gaj ka hota hai',
+  'Gujarat me 1 vigha kitne foot ka hota hai',
+  'Tamil Nadu me 1 ground kitna hota hai',
   'Odisha me 1 acre me kitne decimal hote hain',
   '50 foot ki lambhai hai to 1 kanal me chodai kitni hogi',
   '1 किल्ले में 200 गज के कितने प्लॉट कटेंगे',
-  '70 गज x 30 गज',
 ];
 
 export default function App() {
@@ -272,10 +273,7 @@ export default function App() {
   // Master Solution Banner & Report Summary
   const solution: SolutionSummary = useMemo(() => {
     const activeStateStd = INDIA_STATE_STANDARDS[stateId] ?? INDIA_STATE_STANDARDS.haryana_punjab;
-    const isRegionalState =
-      stateId === 'rajasthan_up_mp' ||
-      stateId === 'bihar_jharkhand_wb' ||
-      stateId === 'odisha_mh_south';
+    const isRegionalState = isNonHaryanaRegionalState(stateId);
     const stdName = isRegionalState
       ? activeStateStd.shortLabelHi
       : marlaStd === 272.25
@@ -288,14 +286,15 @@ export default function App() {
       if (khet.action === 'multi_corner') {
         const area = computeAreaBreakdown(mcResult.totalSqFt, marlaStd);
         const patwari = formatPatwariString(area);
+        const displayArea = isRegionalState ? formatAreaForState(area.sqFt, stateId) : patwari;
         const headline = mcResult.valid
-          ? `${khet.multiCorner.corners} कोने खेत: ${patwari}`
+          ? `${khet.multiCorner.corners} कोने खेत: ${displayArea}`
           : 'भुजाओं की नाप जांचें';
         const subline = mcResult.valid
           ? `कुल रकबा ${area.acres.toFixed(3)} एकड़ · ${area.sqGaj.toFixed(1)} वर्ग गज़ · परिमाप ${mcResult.perimeterFt.toFixed(1)} फुट`
           : mcResult.errorMessage || 'अमान्य त्रिकोण भुजाएं';
         const speechText = mcResult.valid
-          ? `${khet.multiCorner.corners} कोनों के खेत का कुल रकबा ${patwari}, यानी ${area.sqGaj.toFixed(0)} वर्ग गज है।`
+          ? `${khet.multiCorner.corners} कोनों के खेत का कुल रकबा ${displayArea}, यानी ${area.sqGaj.toFixed(0)} वर्ग गज है।`
           : 'कृपया खेत की भुजाओं और विकर्ण की सही नाप भरें।';
 
         return {
@@ -308,14 +307,14 @@ export default function App() {
             { label: 'वर्ग गज़', value: `${area.sqGaj.toFixed(1)} गज़`, accent: 'sky' },
             { label: 'परिमाप', value: `${mcResult.perimeterFt.toFixed(1)} ft`, accent: 'amber' },
           ],
-          shareReportText: `🧠 Bhumi-AI 3D पटवारी रिपोर्ट (${stdName})\nमोड: ${khet.multiCorner.corners} कोने टेढ़ा खेत (हेरोन विधि)\nकुल रकबा: ${patwari}\nएकड़: ${area.acres.toFixed(4)} | वर्ग गज़: ${area.sqGaj.toFixed(1)} | वर्ग फुट: ${Math.round(area.sqFt)}\nबाउंड्री परिमाप: ${mcResult.perimeterFt.toFixed(1)} फुट`,
+          shareReportText: `🧠 Bhumi-AI 3D पटवारी रिपोर्ट (${stdName})\nमोड: ${khet.multiCorner.corners} कोने टेढ़ा खेत (हेरोन विधि)\nकुल रकबा: ${displayArea}${regionalTag(area.sqFt)}\nएकड़: ${area.acres.toFixed(4)} | वर्ग गज़: ${area.sqGaj.toFixed(1)} | वर्ग फुट: ${Math.round(area.sqFt)}\nबाउंड्री परिमाप: ${mcResult.perimeterFt.toFixed(1)} फुट`,
         };
       }
 
       if (khet.action === 'cut_plots') {
         const area = computeAreaBreakdown(khetCutting.netSqFt, marlaStd);
         const headline = `कुल ${khetCutting.totalPlots} प्लॉट कटेंगे (${khet.plotGaj} गज़ के)`;
-        const subline = `${khet.roadFt} फुट गली (${(khetCutting.roadSqFt / 9).toFixed(0)} गज़) व ${khet.khalFt} फुट खाल घटाकर · शुद्ध रकबा ${area.sqGaj.toFixed(0)} गज़ · शेष ${khetCutting.leftoverGaj.toFixed(1)} गज़`;
+        const subline = `${khet.roadFt} फुट गली (${(khetCutting.roadSqFt / 9).toFixed(0)} गज़) व ${khet.khalFt} फुट खाल घटाकर · शुद्ध रकबा ${isRegionalState ? formatAreaForState(area.sqFt, stateId) : `${area.sqGaj.toFixed(0)} गज़`} · शेष ${khetCutting.leftoverGaj.toFixed(1)} गज़`;
         const speechText = `इस खेत में ${khet.roadFt} फुट की गली काटकर ${khet.plotGaj} गज के कुल ${khetCutting.totalPlots} प्लॉट कटेंगे, और ${khetCutting.leftoverGaj.toFixed(0)} गज जमीन शेष बचेगी।`;
 
         return {
@@ -337,9 +336,10 @@ export default function App() {
         const shareSqFt = khetCutting.netSqFt / Math.max(2, khet.shares);
         const shareArea = computeAreaBreakdown(shareSqFt, marlaStd);
         const sharePatwari = formatPatwariString(shareArea);
-        const headline = `प्रति हिस्सा (${khet.shares} भाई): ${sharePatwari}`;
-        const subline = `रास्ता (${khet.roadFt} ft) व खाल (${khet.khalFt} ft) घटाकर प्रति हिस्सा ${shareArea.sqGaj.toFixed(1)} वर्ग गज़ · कुल शुद्ध रकबा ${formatPatwariString(netArea)}`;
-        const speechText = `${khet.roadFt} फुट रास्ता घटाकर ${khet.shares} भाइयों के बंटवारे में हर हिस्से में ${sharePatwari}, यानी ${shareArea.sqGaj.toFixed(0)} वर्ग गज जमीन आएगी।`;
+        const shareLocal = isRegionalState ? formatAreaForState(shareSqFt, stateId) : sharePatwari;
+        const headline = `प्रति हिस्सा (${khet.shares} भाई): ${shareLocal}`;
+        const subline = `रास्ता (${khet.roadFt} ft) व खाल (${khet.khalFt} ft) घटाकर प्रति हिस्सा ${shareArea.sqGaj.toFixed(1)} वर्ग गज़ · कुल शुद्ध रकबा ${isRegionalState ? formatAreaForState(netArea.sqFt, stateId) : formatPatwariString(netArea)}`;
+        const speechText = `${khet.roadFt} फुट रास्ता घटाकर ${khet.shares} भाइयों के बंटवारे में हर हिस्से में ${shareLocal}, यानी ${shareArea.sqGaj.toFixed(0)} वर्ग गज जमीन आएगी।`;
 
         return {
           headline,
@@ -351,7 +351,7 @@ export default function App() {
             { label: 'रास्ता + खाल रकबा', value: `${((khetCutting.roadSqFt + khetCutting.khalSqFt) / 9).toFixed(1)} गज़`, accent: 'amber' },
             { label: 'कुल शुद्ध रकबा', value: `${netArea.acres.toFixed(3)} एकड़`, accent: 'sky' },
           ],
-          shareReportText: `🧠 Bhumi-AI 3D खेत बंटवारा रिपोर्ट (${stdName})\nखेत: ${khet.lengthFt} × ${khet.widthFt} फुट\nरास्ता: ${khet.roadFt} फुट | खाल: ${khet.khalFt} फुट\nकुल हिस्सेदार: ${khet.shares}\nप्रति हिस्सा: ${sharePatwari} (${shareArea.sqGaj.toFixed(1)} गज़)`,
+          shareReportText: `🧠 Bhumi-AI 3D खेत बंटवारा रिपोर्ट (${stdName})\nखेत: ${khet.lengthFt} × ${khet.widthFt} फुट\nरास्ता: ${khet.roadFt} फुट | खाल: ${khet.khalFt} फुट\nकुल हिस्सेदार: ${khet.shares}\nप्रति हिस्सा: ${shareLocal} (${shareArea.sqGaj.toFixed(1)} गज़)`,
         };
       }
 
@@ -392,9 +392,12 @@ export default function App() {
         plot.wallThicknessIn,
       );
       const patwari = formatPatwariString(area);
-      const headline = `प्लॉट रकबा: ${area.sqGaj.toFixed(2)} वर्ग गज़ (${patwari})`;
-      const subline = `अनुमानित कीमत ${formatINR(reg.propertyValue)} · रजिस्ट्री खर्च ${formatINR(reg.stampDuty + reg.regFee)} · चारदीवारी ईंटें ${wall.totalBricks.toLocaleString('en-IN')}`;
-      const speechText = `यह प्लॉट ${area.sqGaj.toFixed(1)} वर्ग गज, यानी ${patwari} का है। इसकी अनुमानित कीमत ${formatINR(reg.propertyValue)} है।`;
+      const localPlotArea = isRegionalState ? formatAreaForState(area.sqFt, stateId) : patwari;
+      const headline = isRegionalState
+        ? `प्लॉट रकबा (${activeStateStd.shortLabelHi}): ${localPlotArea}`
+        : `प्लॉट रकबा: ${area.sqGaj.toFixed(2)} वर्ग गज़ (${patwari})`;
+      const subline = `${Math.round(area.sqFt).toLocaleString('en-IN')} ft² (${area.sqGaj.toFixed(1)} गज़) · अनुमानित कीमत ${formatINR(reg.propertyValue)} · रजिस्ट्री ${formatINR(reg.stampDuty + reg.regFee)} · ईंटें ${wall.totalBricks.toLocaleString('en-IN')}`;
+      const speechText = `यह प्लॉट ${localPlotArea}, यानी ${area.sqGaj.toFixed(1)} वर्ग गज का है। इसकी अनुमानित कीमत ${formatINR(reg.propertyValue)} है।`;
 
       return {
         headline,
@@ -402,11 +405,15 @@ export default function App() {
         speechText,
         area,
         extraMetrics: [
-          { label: 'वर्ग गज़', value: `${area.sqGaj.toFixed(1)} गज़`, accent: 'emerald' },
+          {
+            label: isRegionalState ? `${activeStateStd.shortLabelHi} मानक` : 'वर्ग गज़',
+            value: isRegionalState ? localPlotArea : `${area.sqGaj.toFixed(1)} गज़`,
+            accent: 'emerald',
+          },
           { label: 'कुल कीमत + रजिस्ट्री', value: formatINR(reg.totalCost), accent: 'amber' },
           { label: 'चारदीवारी खर्च', value: formatINR(wall.estimatedCost), accent: 'sky' },
         ],
-        shareReportText: `🧠 Bhumi-AI 3D प्लॉट/रूड़ी रिपोर्ट (${stdName})\nआकार: ${plot.shape === 'rect' ? `${plot.length} × ${plot.width} ${unitLabelHi(plot.unit)}` : `उत्तर ${plot.north}, दक्षिण ${plot.south}, पूर्व ${plot.east}, पश्चिम ${plot.west} ${unitLabelHi(plot.unit)}`}\nकुल क्षेत्रफल: ${area.sqGaj.toFixed(2)} गज़ (${patwari})\nभाव: ₹${plot.ratePerGaj}/गज़ | कुल कीमत: ${formatINR(reg.propertyValue)}\nस्टाम्प ड्यूटी (${reg.stampPct}%): ${formatINR(reg.stampDuty)}\nचारदीवारी (${plot.wallHeightFt} ft): ${wall.totalBricks} ईंटें, ${wall.cementBags} सीमेंट बैग`,
+        shareReportText: `🧠 Bhumi-AI 3D प्लॉट/रूड़ी रिपोर्ट (${stdName})\nआकार: ${plot.shape === 'rect' ? `${plot.length} × ${plot.width} ${unitLabelHi(plot.unit)}` : `उत्तर ${plot.north}, दक्षिण ${plot.south}, पूर्व ${plot.east}, पश्चिम ${plot.west} ${unitLabelHi(plot.unit)}`}\nकुल क्षेत्रफल: ${localPlotArea} (${area.sqGaj.toFixed(2)} गज़ / ${Math.round(area.sqFt)} ft²)\nभाव: ₹${plot.ratePerGaj}/गज़ | कुल कीमत: ${formatINR(reg.propertyValue)}\nस्टाम्प ड्यूटी (${reg.stampPct}%): ${formatINR(reg.stampDuty)}\nचारदीवारी (${plot.wallHeightFt} ft): ${wall.totalBricks} ईंटें, ${wall.cementBags} सीमेंट बैग`,
       };
     }
 
@@ -494,15 +501,17 @@ export default function App() {
     };
   }, [activeFolder, converterAreaSqFt, converterLengthFt, khet, khetCutting, makan, marlaStd, mcResult, plot, plotComputedFt, satMap.points, stateId]);
 
-  // Build 3D Stage configuration object
+  // Build 3D Stage configuration object (with live State Local Unit readout in HUD)
   const stage3DConfig: Stage3DConfig = useMemo(() => {
+    const isRegional = isNonHaryanaRegionalState(stateId);
+    const khetSqFt = khet.action === 'multi_corner' ? mcResult.totalSqFt : khet.lengthFt * khet.widthFt;
     let hudTitle = 'खेत 3D मोड सक्रिय';
-    let hudDims = `${khet.lengthFt} ft × ${khet.widthFt} ft`;
+    let hudDims = `${khet.lengthFt} ft × ${khet.widthFt} ft${isRegional ? ` · ${formatAreaForState(khetSqFt, stateId)}` : ''}`;
 
     if (activeFolder === 'folderKhet') {
       if (khet.action === 'multi_corner') {
         hudTitle = `टेढ़ा खेत (${khet.multiCorner.corners} कोने) 3D`;
-        hudDims = `परिमाप ${mcResult.perimeterFt.toFixed(0)} ft · ${mcResult.triangles.length} त्रिकोण`;
+        hudDims = `परिमाप ${mcResult.perimeterFt.toFixed(0)} ft${isRegional ? ` · ${formatAreaForState(mcResult.totalSqFt, stateId)}` : ` · ${mcResult.triangles.length} त्रिकोण`}`;
       } else if (khet.action === 'bantwara') {
         hudTitle = `खेत बंटवारा (${khet.shares} हिस्से) 3D`;
         hudDims = `${khet.lengthFt}×${khet.widthFt} ft · रास्ता ${khet.roadFt} ft`;
@@ -512,10 +521,13 @@ export default function App() {
       }
     } else if (activeFolder === 'folderPlot') {
       hudTitle = plot.shape === 'rudi' ? 'टेढ़ी रूड़ी (4 भुजा) 3D' : 'प्लॉट व चारदीवारी 3D';
-      hudDims =
+      const plotDimBase =
         plot.shape === 'rect'
           ? `${plotComputedFt.lengthFt.toFixed(1)} × ${plotComputedFt.widthFt.toFixed(1)} ft`
           : `N:${plotComputedFt.northFt.toFixed(0)} S:${plotComputedFt.southFt.toFixed(0)} E:${plotComputedFt.eastFt.toFixed(0)} W:${plotComputedFt.westFt.toFixed(0)} ft`;
+      hudDims = isRegional
+        ? `${plotDimBase} · ${formatAreaForState(plotComputedFt.sqFt, stateId)}`
+        : plotDimBase;
     } else if (activeFolder === 'folderMakan') {
       hudTitle = `मकान 3D मॉडल (${makan.floors} मंजिल)`;
       hudDims = `प्लॉट ${makan.plotWidthFt} × ${makan.plotLengthFt} ft · कवर्ड ${makan.coveragePct}%`;
@@ -545,7 +557,7 @@ export default function App() {
       hudTitle,
       hudDims,
     };
-  }, [activeFolder, khet, khetCutting, makan, mcResult, plot, plotComputedFt]);
+  }, [activeFolder, khet, khetCutting, makan, mcResult, plot, plotComputedFt, stateId]);
 
   // Smart AI Command execution:
   // 1) ALL math, reverse-dimension, plot cutting, bantwara, house, unit & All-India State Q&A queries execute in 0ms locally (ZERO API call, ZERO spinner)
@@ -941,23 +953,31 @@ export default function App() {
 
           {/* All-India State Standards Dropdown + Rural/Patwari vs Urban/HSVP Toggle */}
           <div className="xl:col-span-6 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            {/* State Selector Dropdown */}
-            <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#0f1724] border border-slate-800 rounded-xl sm:w-[250px] shrink-0">
+            {/* State Selector Dropdown (All Indian States & UTs grouped by 7 Regions) */}
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#0f1724] border border-slate-800 rounded-xl sm:w-[270px] shrink-0">
               <Globe2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <select
-                aria-label="राज्य भूमि मानक चुनें"
+                aria-label="राज्य भूमि मानक चुनें (सभी भारतीय राज्य व UT)"
                 value={stateId}
                 onChange={(e) => handleSelectState(e.target.value as IndiaStateId)}
                 className="w-full min-w-0 bg-transparent text-xs font-bold text-slate-100 focus:outline-none cursor-pointer truncate"
               >
-                {INDIA_STATE_LIST.map((st) => (
-                  <option
-                    key={st.id}
-                    value={st.id}
-                    className="bg-[#0f1724] text-slate-100"
+                {INDIA_STATE_GROUPS.map((grp) => (
+                  <optgroup
+                    key={grp.groupLabelHi}
+                    label={grp.groupLabelHi}
+                    className="bg-[#09111c] text-emerald-300 font-bold"
                   >
-                    {st.labelHi}
-                  </option>
+                    {grp.states.map((st) => (
+                      <option
+                        key={st.id}
+                        value={st.id}
+                        className="bg-[#0f1724] text-slate-100 font-normal"
+                      >
+                        {st.labelHi}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>

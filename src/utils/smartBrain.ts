@@ -21,17 +21,21 @@ import {
   SQFT_PER_ACRE,
   SQFT_PER_GAJ,
   SQFT_PER_HECTARE,
-  SQFT_PER_KACHCHA_BIGHA,
   SQFT_PER_PUCCA_BIGHA,
 } from './landMath';
 
 const SQFT_PER_BISWA = 1361.25;
 const SQFT_PER_BISWANSI = 68.0625;
-const SQFT_PER_KATHA = 1361.25;
-const SQFT_PER_DHUR = 68.0625;
+const SQFT_PER_DHUR = 68.06;
+const SQFT_PER_CHATAK = 45;
+const SQFT_PER_LESSA = 144;
 const SQFT_PER_DECIMAL = 435.6;
 const SQFT_PER_GUNTHA = 1089;
+const SQFT_PER_VAAR = 9;
 const SQFT_PER_GROUND = 2400;
+const SQFT_PER_ANKANAM = 72;
+const SQFT_PER_KUNCHAM = 4356;
+const SQFT_PER_KACHHA_BIGHA_RJ = 17424;
 
 export interface SmartCommandPatch {
   folder?: FolderId;
@@ -89,45 +93,82 @@ function linearUnitLabel(unitToken: string): string {
 }
 
 function detectStateFromQuery(q: string): IndiaStateId | null {
-  if (/(hsvp|huda|हुडा|एचएसवीपी|शहरी\s*मरला|urban\s*marla)/.test(q)) return 'haryana_hsvp';
-  if (/(rajasthan|राजस्थान|uttar\s*pradesh|उत्तर\s*प्रदेश|\bup\b|यूपी|madhya\s*pradesh|मध्य\s*प्रदेश|\bmp\b|एमपी|biswa|बिस्वा|biswansi|बिस्वांसी)/.test(q)) {
-    return 'rajasthan_up_mp';
+  if (/(hsvp|huda|gmada|puda|हुडा|एचएसवीपी|गमाडा|शहरी\s*मरला|urban\s*marla)/.test(q)) {
+    return 'haryana_hsvp';
   }
-  if (/(bihar|बिहार|jharkhand|झारखंड|west\s*bengal|bengal|बंगाल|\bwb\b|katha|kattha|कठ्ठा|कट्ठा|dhur|धुर)/.test(q)) {
-    return 'bihar_jharkhand_wb';
+  if (/(gujarat|gujrat|गुजरात|daman|diu|dadra|nagar\s*haveli|दमन|दीव|vigha|वीघा|vaar|वार)/.test(q)) {
+    return 'gujarat';
   }
-  if (/(odisha|orissa|ओडिशा|उड़ीसा|maharashtra|महाराष्ट्र|south\s*india|दक्षिण|tamil|karnataka|kerala|andhra|telangana|gujarat|decimal|डिसमिल|डेसीमल|cent|सेंट|guntha|गुंठा|गुंठे|ground|ग्राउंड)/.test(q)) {
-    return 'odisha_mh_south';
+  if (/(maharashtra|महाराष्ट्र|\bgoa\b|गोवा|mumbai|pune)/.test(q)) {
+    return 'maharashtra_goa';
   }
-  if (/(haryana|हरियाणा|punjab|पंजाब|patwari|पटवारी)/.test(q)) {
+  if (/(tamil\s*nadu|tamilnadu|तमिलनाडु|\btn\b|chennai|kerala|केरल|puducherry|pondicherry|पुडुचेरी|lakshadweep|लक्षद्वीप|ground|ग्राउंड)/.test(q)) {
+    return 'south_tn_kl';
+  }
+  if (/(andhra|आंध्र|telangana|तेलंगाना|karnataka|कर्नाटक|hyderabad|bengaluru|bangalore|ankanam|अंकनम्|अंकनम|kuncham|कुंचम)/.test(q)) {
+    return 'south_ap_ts_ka';
+  }
+  if (/(west\s*bengal|bengal|बंगाल|\bwb\b|kolkata|andaman|nicobar|अंडमान|chatak|छटाक)/.test(q)) {
+    return 'west_bengal';
+  }
+  if (/(assam|असम|tripura|त्रिपुरा|manipur|मणिपुर|meghalaya|मेघालय|nagaland|नागालैंड|mizoram|मिज़ोरम|मिजोरम|arunachal|अरुणाचल|sikkim|सिक्किम|north\s*east|northeast|पूर्वोत्तर|lessa|लेस्सा)/.test(q)) {
+    return 'assam_northeast';
+  }
+  if (/(odisha|orissa|ओडिशा|उड़ीसा|bhubaneswar)/.test(q)) {
+    return 'odisha';
+  }
+  if (/(madhya\s*pradesh|मध्य\s*प्रदेश|\bmp\b|एमपी|chhattisgarh|छत्तीसगढ़|\bcg\b)/.test(q)) {
+    return 'mp_cg';
+  }
+  if (/(bihar|बिहार|jharkhand|झारखंड|patna|ranchi|dhur|धुर)/.test(q)) {
+    return 'bihar_jharkhand';
+  }
+  if (/(rajasthan|राजस्थान|uttar\s*pradesh|उत्तर\s*प्रदेश|\bup\b|यूपी|uttarakhand|उत्तराखंड|\buk\b|delhi|दिल्ली|biswa|बिस्वा|biswansi|बिस्वांसी|kachha\s*bigha|kachcha\s*bigha|कच्चा\s*बीघा)/.test(q)) {
+    return 'rajasthan_up_uk';
+  }
+  if (/(haryana|हरियाणा|punjab|पंजाब|himachal|हिमाचल|\bhp\b|jammu|जम्मू|kashmir|कश्मीर|j&k|ladakh|लद्दाख|chandigarh|चंडीगढ़|patwari|पटवारी)/.test(q)) {
     return 'haryana_punjab';
+  }
+  if (/(south\s*india|दक्षिण\s*भारत)/.test(q)) {
+    return 'south_tn_kl';
   }
   return null;
 }
 
 /**
- * Extracts total target area in sq ft from phrases like
- * "1 kanal", "2 kille", "10 marle", "200 gaj", "1.5 acre", "2 bigha", "5 katha", "25 decimal", "10 guntha"
+ * Extracts total target area in sq ft respecting active state's exact Bigha / Katha / Marla sizes.
  */
 function extractTargetArea(
   q: string,
   marlaStd: MarlaStandard,
+  stateId: IndiaStateId = 'haryana_punjab',
 ): { sqFt: number; label: string; isAgri: boolean } | null {
+  const std = INDIA_STATE_STANDARDS[stateId] ?? INDIA_STATE_STANDARDS.haryana_punjab;
   const kanalSqFt = marlaStd * 20;
   const sarsahiSqFt = marlaStd / 9;
+  const stateBighaSqFt = std.bighaSqFt || SQFT_PER_PUCCA_BIGHA;
+  const stateKathaSqFt = std.kathaSqFt || 1361.25;
 
   const killaM = q.match(/(\d+(?:\.\d+)?)\s*(किल्ले|किल्ला|एकड़|एकड|acre|acres|killa|kille)\b/);
   const kanalM = q.match(/(\d+(?:\.\d+)?)\s*(कनाल|kanal|kanals)\b/);
   const marlaM = q.match(/(\d+(?:\.\d+)?)\s*(मरले|मरला|marla|marle|marlas)\b/);
   const sarsahiM = q.match(/(\d+(?:\.\d+)?)\s*(सरसाही|sarsahi)\b/);
-  const bighaM = q.match(/(\d+(?:\.\d+)?)\s*(कच्चा\s*बीघा|kachcha\s*bigha|पक्का\s*बीघा|pukka\s*bigha|pucca\s*bigha|बीघा|bigha|bighe)\b/);
+  const vighaM = q.match(/(\d+(?:\.\d+)?)\s*(वीघा|vigha|vighe)\b/);
+  const bighaM = q.match(
+    /(\d+(?:\.\d+)?)\s*(कच्चा\s*बीघा|kachcha\s*bigha|kachha\s*bigha|पक्का\s*बीघा|pukka\s*bigha|pucca\s*bigha|बीघा|bigha|bighe)\b/,
+  );
   const biswaM = q.match(/(\d+(?:\.\d+)?)\s*(बिस्वा|biswa|biswas)\b/);
   const biswansiM = q.match(/(\d+(?:\.\d+)?)\s*(बिस्वांसी|biswansi)\b/);
   const kathaM = q.match(/(\d+(?:\.\d+)?)\s*(कठ्ठा|कट्ठा|katha|kattha|kathas)\b/);
   const dhurM = q.match(/(\d+(?:\.\d+)?)\s*(धुर|dhur|dhurs)\b/);
-  const decimalM = q.match(/(\d+(?:\.\d+)?)\s*(डिसमिल|डेसीमल|decimal|decimals|सेंट|cent|cents)\b/);
+  const chatakM = q.match(/(\d+(?:\.\d+)?)\s*(छटाक|chatak|chataks)\b/);
+  const lessaM = q.match(/(\d+(?:\.\d+)?)\s*(लेस्सा|lessa|lessas)\b/);
+  const decimalM = q.match(/(\d+(?:\.\d+)?)\s*(डिसमिल|डेसीमल|dismil|decimal|decimals|सेंट|cent|cents)\b/);
   const gunthaM = q.match(/(\d+(?:\.\d+)?)\s*(गुंठा|गुंठे|guntha|gunthas|gunta)\b/);
+  const vaarM = q.match(/(\d+(?:\.\d+)?)\s*(वार|vaar|vaars)\b/);
   const groundM = q.match(/(\d+(?:\.\d+)?)\s*(ग्राउंड|ground|grounds)\b/);
+  const ankanamM = q.match(/(\d+(?:\.\d+)?)\s*(अंकनम्|अंकनम|ankanam|ankanams)\b/);
+  const kunchamM = q.match(/(\d+(?:\.\d+)?)\s*(कुंचम|kuncham|kunchams)\b/);
   const hectareM = q.match(/(\d+(?:\.\d+)?)\s*(हेक्टेयर|hectare|hectares|ha)\b/);
   const sqFtM = q.match(/(\d+(?:\.\d+)?)\s*(वर्ग\s*फुट|sq\.?\s*ft|sqft|square\s*feet|square\s*foot)\b/);
   const sqMeterM = q.match(/(\d+(?:\.\d+)?)\s*(वर्ग\s*मीटर|sq\.?\s*m|sqm|square\s*meter)\b/);
@@ -159,11 +200,23 @@ function extractTargetArea(
     total += v * sarsahiSqFt;
     parts.push(`${v} सरसाही`);
   }
+  if (vighaM) {
+    const v = Number(vighaM[1]);
+    total += v * 17424;
+    parts.push(`${v} वीघा`);
+    isAgri = true;
+  }
   if (bighaM) {
     const v = Number(bighaM[1]);
-    const isKachcha = /कच्चा|kachcha/.test(bighaM[2]);
-    total += v * (isKachcha ? SQFT_PER_KACHCHA_BIGHA : SQFT_PER_PUCCA_BIGHA);
-    parts.push(`${v} ${isKachcha ? 'कच्चा' : 'पक्का'} बीघा`);
+    const isKachcha = /कच्चा|kachcha|kachha/.test(bighaM[2]);
+    const isExplicitPukka = /पक्का|pukka|pucca/.test(bighaM[2]);
+    const bighaSize = isKachcha
+      ? std.kachchaBighaSqFt ?? SQFT_PER_KACHHA_BIGHA_RJ
+      : isExplicitPukka
+        ? SQFT_PER_PUCCA_BIGHA
+        : stateBighaSqFt;
+    total += v * bighaSize;
+    parts.push(`${v} ${isKachcha ? 'कच्चा बीघा' : isExplicitPukka ? 'पक्का बीघा' : 'बीघा'}`);
     isAgri = true;
   }
   if (biswaM) {
@@ -178,13 +231,23 @@ function extractTargetArea(
   }
   if (kathaM) {
     const v = Number(kathaM[1]);
-    total += v * SQFT_PER_KATHA;
+    total += v * stateKathaSqFt;
     parts.push(`${v} कठ्ठा`);
   }
   if (dhurM) {
     const v = Number(dhurM[1]);
     total += v * SQFT_PER_DHUR;
     parts.push(`${v} धुर`);
+  }
+  if (chatakM) {
+    const v = Number(chatakM[1]);
+    total += v * SQFT_PER_CHATAK;
+    parts.push(`${v} छटाक`);
+  }
+  if (lessaM) {
+    const v = Number(lessaM[1]);
+    total += v * SQFT_PER_LESSA;
+    parts.push(`${v} लेस्सा`);
   }
   if (decimalM) {
     const v = Number(decimalM[1]);
@@ -196,10 +259,25 @@ function extractTargetArea(
     total += v * SQFT_PER_GUNTHA;
     parts.push(`${v} गुंठा`);
   }
+  if (vaarM) {
+    const v = Number(vaarM[1]);
+    total += v * SQFT_PER_VAAR;
+    parts.push(`${v} वार`);
+  }
   if (groundM) {
     const v = Number(groundM[1]);
     total += v * SQFT_PER_GROUND;
     parts.push(`${v} ग्राउंड`);
+  }
+  if (ankanamM) {
+    const v = Number(ankanamM[1]);
+    total += v * SQFT_PER_ANKANAM;
+    parts.push(`${v} अंकनम्`);
+  }
+  if (kunchamM) {
+    const v = Number(kunchamM[1]);
+    total += v * SQFT_PER_KUNCHAM;
+    parts.push(`${v} कुंचम`);
   }
   if (hectareM) {
     const v = Number(hectareM[1]);
@@ -229,10 +307,35 @@ function extractTargetArea(
 }
 
 /**
- * 0ms All-India State Standards Instant Q&A Engine.
- * Instantly resolves state-specific land unit questions (Rajasthan/UP/MP Bigha/Biswa,
- * Bihar/Jharkhand/WB Katha/Dhur, Odisha/Maharashtra/South Acre/Decimal/Cent/Guntha,
- * Haryana/Punjab Patwari & HSVP Urban) offline in 0ms with Hindi speech output.
+ * Computes crisp physical 3D rectangle dimensions (L × W ft) for any queried area in sq ft.
+ */
+function build3DDimsForArea(sqFt: number): { lengthFt: number; widthFt: number } {
+  // Exact iconic Indian plot/field dimensions
+  if (Math.abs(sqFt - 2400) < 1) return { lengthFt: 60, widthFt: 40 }; // 1 TN Ground
+  if (Math.abs(sqFt - 17424) < 1) return { lengthFt: 132, widthFt: 132 }; // 1 Gujarat Vigha / Kachha Bigha
+  if (Math.abs(sqFt - 27225) < 1) return { lengthFt: 165, widthFt: 165 }; // 1 Pukka Bigha
+  if (Math.abs(sqFt - 27220) < 1) return { lengthFt: 165, widthFt: 164.97 }; // 1 Bihar Bigha
+  if (Math.abs(sqFt - 14400) < 1) return { lengthFt: 120, widthFt: 120 }; // 1 WB / Assam Bigha
+  if (Math.abs(sqFt - 12000) < 1) return { lengthFt: 120, widthFt: 100 }; // 1 MP Bigha
+  if (Math.abs(sqFt - 43560) < 1) return { lengthFt: 220, widthFt: 198 }; // 1 Acre / Killa
+  if (Math.abs(sqFt - 4356) < 1) return { lengthFt: 66, widthFt: 66 }; // 1 Kuncham
+  if (Math.abs(sqFt - 1089) < 1) return { lengthFt: 33, widthFt: 33 }; // 1 Guntha
+  if (Math.abs(sqFt - 720) < 1) return { lengthFt: 36, widthFt: 20 }; // 1 WB Katha
+  if (Math.abs(sqFt - 600) < 1) return { lengthFt: 30, widthFt: 20 }; // 1 MP Katha
+  if (Math.abs(sqFt - 144) < 1) return { lengthFt: 12, widthFt: 12 }; // 1 Lessa
+  if (Math.abs(sqFt - 72) < 1) return { lengthFt: 9, widthFt: 8 }; // 1 Ankanam
+  if (Math.abs(sqFt - 45) < 1) return { lengthFt: 9, widthFt: 5 }; // 1 Chatak
+
+  const side = Math.sqrt(Math.max(9, sqFt));
+  const lengthFt = Math.round(side * 1.15 * 100) / 100;
+  const widthFt = Math.round((sqFt / lengthFt) * 100) / 100;
+  return { lengthFt, widthFt };
+}
+
+/**
+ * 0ms All-India State Standards Instant Q&A Engine covering ALL Indian States & UTs.
+ * Resolves state-specific land unit questions offline in 0ms, switches state preset,
+ * speaks Hindi answer on voice queries, AND updates the 3D plot/khet output into local units!
  */
 function parseStateStandardQA(
   q: string,
@@ -246,53 +349,79 @@ function parseStateStandardQA(
 
   const detectedState = detectStateFromQuery(q);
   const mentionsRegionalUnit =
-    /(बीघा|bigha|bighe|बिस्वा|biswa|बिस्वांसी|biswansi|कठ्ठा|कट्ठा|katha|kattha|धुर|dhur|डिसमिल|डेसीमल|decimal|सेंट|cent|गुंठा|गुंठे|guntha|gunta|ग्राउंड|ground)/.test(
+    /(वीघा|vigha|vighe|बीघा|bigha|bighe|बिस्वा|biswa|बिस्वांसी|biswansi|कठ्ठा|कट्ठा|katha|kattha|धुर|dhur|छटाक|chatak|लेस्सा|lessa|डिसमिल|डेसीमल|dismil|decimal|सेंट|cent|गुंठा|गुंठे|guntha|gunta|वार|vaar|ग्राउंड|ground|अंकनम्|अंकनम|ankanam|कुंचम|kuncham)/.test(
       q,
     );
   const mentionsStandardUnit =
-    /(एकड़|एकड|acre|किल्ला|किल्ले|killa|कनाल|kanal|मरला|मरले|marla|सरसाही|sarsahi|गज़|गज|gaj|फुट|foot|ft|हेक्टेयर|hectare|मानक|unit|इकाई|इकाइयां)/.test(
+    /(एकड़|एकड|acre|किल्ला|किल्ले|killa|कनाल|kanal|मरला|मरले|marla|सरसाही|sarsahi|गज़|गज|gaj|फुट|foot|ft|हेक्टेयर|hectare|मानक|unit|इकाई|इकाइयां|जमीन|ज़मीन|land)/.test(
       q,
     );
 
-  // Must mention either a state + land unit, or any regional Indian unit (bigha/katha/decimal/guntha/biswa/dhur)
+  // Must mention either a state + land unit, or any regional Indian unit
   if (!mentionsRegionalUnit && !(detectedState && mentionsStandardUnit)) {
     return null;
   }
 
   const targetStateId: IndiaStateId = detectedState ?? (
-    /(कठ्ठा|कट्ठा|katha|kattha|धुर|dhur)/.test(q)
-      ? 'bihar_jharkhand_wb'
-      : /(डिसमिल|डेसीमल|decimal|सेंट|cent|गुंठा|गुंठे|guntha|gunta|ग्राउंड|ground)/.test(q)
-        ? 'odisha_mh_south'
-        : /(बिस्वा|biswa|बिस्वांसी|biswansi|बीघा|bigha|bighe)/.test(q)
-          ? 'rajasthan_up_mp'
-          : currentStateId
+    /(वीघा|vigha|vighe|वार|vaar)/.test(q)
+      ? 'gujarat'
+      : /(छटाक|chatak)/.test(q)
+        ? 'west_bengal'
+        : /(लेस्सा|lessa)/.test(q)
+          ? 'assam_northeast'
+          : /(अंकनम्|अंकनम|ankanam|कुंचम|kuncham)/.test(q)
+            ? 'south_ap_ts_ka'
+            : /(ग्राउंड|ground)/.test(q)
+              ? 'south_tn_kl'
+              : /(धुर|dhur|कठ्ठा|कट्ठा|katha|kattha)/.test(q)
+                ? 'bihar_jharkhand'
+                : /(डिसमिल|डेसीमल|dismil|decimal|सेंट|cent|गुंठा|गुंठे|guntha|gunta)/.test(q)
+                  ? 'odisha'
+                  : /(बिस्वा|biswa|बिस्वांसी|biswansi|बीघा|bigha|bighe)/.test(q)
+                    ? 'rajasthan_up_uk'
+                    : currentStateId
   );
 
   const std = INDIA_STATE_STANDARDS[targetStateId];
   const effectiveMarlaStd = std.marlaStd ?? currentMarlaStd;
 
-  // Try extracting an explicit numeric area; if none is given (e.g. "Rajasthan bigha kitne gaj"), infer 1 unit
-  let areaInfo = extractTargetArea(q, effectiveMarlaStd);
+  // Try extracting an explicit numeric area; if omitted (e.g. "Gujarat vigha kitne foot"), infer 1 unit
+  let areaInfo = extractTargetArea(q, effectiveMarlaStd, targetStateId);
   if (!areaInfo) {
-    if (/(कच्चा\s*बीघा|kachcha\s*bigha)/.test(q)) {
-      areaInfo = { sqFt: SQFT_PER_KACHCHA_BIGHA, label: '1 कच्चा बीघा', isAgri: true };
+    if (/(वीघा|vigha)/.test(q)) {
+      areaInfo = { sqFt: 17424, label: '1 वीघा', isAgri: true };
+    } else if (/(कच्चा\s*बीघा|kachcha\s*bigha|kachha\s*bigha)/.test(q)) {
+      areaInfo = {
+        sqFt: std.kachchaBighaSqFt ?? SQFT_PER_KACHHA_BIGHA_RJ,
+        label: '1 कच्चा बीघा',
+        isAgri: true,
+      };
     } else if (/(बीघा|bigha)/.test(q)) {
-      areaInfo = { sqFt: SQFT_PER_PUCCA_BIGHA, label: '1 पक्का बीघा', isAgri: true };
+      areaInfo = { sqFt: std.bighaSqFt, label: '1 बीघा', isAgri: true };
     } else if (/(बिस्वांसी|biswansi)/.test(q)) {
       areaInfo = { sqFt: SQFT_PER_BISWANSI, label: '1 बिस्वांसी', isAgri: false };
     } else if (/(बिस्वा|biswa)/.test(q)) {
       areaInfo = { sqFt: SQFT_PER_BISWA, label: '1 बिस्वा', isAgri: false };
     } else if (/(कठ्ठा|कट्ठा|katha|kattha)/.test(q)) {
-      areaInfo = { sqFt: SQFT_PER_KATHA, label: '1 कठ्ठा', isAgri: false };
+      areaInfo = { sqFt: std.kathaSqFt ?? 1361.25, label: '1 कठ्ठा', isAgri: false };
     } else if (/(धुर|dhur)/.test(q)) {
       areaInfo = { sqFt: SQFT_PER_DHUR, label: '1 धुर', isAgri: false };
-    } else if (/(गुंठा|गुंठे|guntha|gunta)/.test(q)) {
-      areaInfo = { sqFt: SQFT_PER_GUNTHA, label: '1 गुंठा', isAgri: false };
-    } else if (/(डिसमिल|डेसीमल|decimal|सेंट|cent)/.test(q)) {
-      areaInfo = { sqFt: SQFT_PER_DECIMAL, label: '1 डिसमिल/सेंट', isAgri: false };
+    } else if (/(छटाक|chatak)/.test(q)) {
+      areaInfo = { sqFt: SQFT_PER_CHATAK, label: '1 छटाक', isAgri: false };
+    } else if (/(लेस्सा|lessa)/.test(q)) {
+      areaInfo = { sqFt: SQFT_PER_LESSA, label: '1 लेस्सा', isAgri: false };
+    } else if (/(कुंचम|kuncham)/.test(q)) {
+      areaInfo = { sqFt: SQFT_PER_KUNCHAM, label: '1 कुंचम', isAgri: false };
+    } else if (/(अंकनम्|अंकनम|ankanam)/.test(q)) {
+      areaInfo = { sqFt: SQFT_PER_ANKANAM, label: '1 अंकनम्', isAgri: false };
     } else if (/(ग्राउंड|ground)/.test(q)) {
       areaInfo = { sqFt: SQFT_PER_GROUND, label: '1 ग्राउंड', isAgri: false };
+    } else if (/(गुंठा|गुंठे|guntha|gunta)/.test(q)) {
+      areaInfo = { sqFt: SQFT_PER_GUNTHA, label: '1 गुंठा', isAgri: false };
+    } else if (/(वार|vaar)/.test(q)) {
+      areaInfo = { sqFt: SQFT_PER_VAAR, label: '1 वार', isAgri: false };
+    } else if (/(डिसमिल|डेसीमल|dismil|decimal|सेंट|cent)/.test(q)) {
+      areaInfo = { sqFt: SQFT_PER_DECIMAL, label: '1 डिसमिल/सेंट', isAgri: false };
     } else if (/(एकड़|एकड|acre|किल्ला|किल्ले|killa)/.test(q)) {
       areaInfo = { sqFt: SQFT_PER_ACRE, label: '1 एकड़', isAgri: true };
     } else if (/(कनाल|kanal)/.test(q)) {
@@ -308,9 +437,14 @@ function parseStateStandardQA(
   if (!areaInfo) {
     return {
       stateId: targetStateId,
-      customMessage: `राज्य मानक बदला गया: ${std.shortLabelHi}`,
+      customMessage: `राज्य मानक बदला गया: ${std.shortLabelHi} (3D आउटपुट स्थानीय इकाइयों में)`,
       instantHeadline: `${std.shortLabelHi} भूमि मानक: ${std.primarySummaryHi}`,
-      instantBullets: std.units.map((u) => `${u.nameHi} (${u.nameEn}): ${u.sqFt.toLocaleString('en-IN')} ft² — ${u.noteHi}`),
+      instantBullets: [
+        `शामिल राज्य / UT: ${std.coveredStatesHi}`,
+        ...std.units.map(
+          (u) => `${u.nameHi} (${u.nameEn}): ${u.sqFt.toLocaleString('en-IN')} ft² — ${u.noteHi}`,
+        ),
+      ],
       speechText: `${std.shortLabelHi} के भूमि मानक के अनुसार, ${std.primarySummaryHi}`,
     };
   }
@@ -318,67 +452,80 @@ function parseStateStandardQA(
   const sqFt = areaInfo.sqFt;
   const sqGaj = sqFt / SQFT_PER_GAJ;
   const acres = sqFt / SQFT_PER_ACRE;
-  const decimals = sqFt / SQFT_PER_DECIMAL;
-  const gunthas = sqFt / SQFT_PER_GUNTHA;
-  const biswas = sqFt / SQFT_PER_BISWA;
-  const biswansis = sqFt / SQFT_PER_BISWANSI;
-  const kathas = sqFt / SQFT_PER_KATHA;
-  const dhurs = sqFt / SQFT_PER_DHUR;
   const areaBreak = computeAreaBreakdown(sqFt, effectiveMarlaStd);
   const localBreakdown = formatAreaForState(sqFt, targetStateId);
+  const dims3D = build3DDimsForArea(sqFt);
 
   const fmt = (n: number, dec = 2) =>
     Number(n.toFixed(dec)).toLocaleString('en-IN', { maximumFractionDigits: dec });
 
-  let headline = `${std.shortLabelHi}: ${areaInfo.label} = ${fmt(sqGaj, 2)} वर्ग गज़ (${fmt(sqFt, 2)} वर्ग फुट)`;
-  let speechText = `${std.shortLabelHi} मानक के अनुसार ${areaInfo.label} में ${fmt(sqGaj, 2)} वर्ग गज और ${fmt(sqFt, 0)} वर्ग फुट होते हैं।`;
-  const bullets: string[] = [];
+  const stateUnitLines = std.units.map((u) => `${u.nameHi}: ${fmt(sqFt / u.sqFt, 2)}`).join(' · ');
 
-  if (targetStateId === 'odisha_mh_south') {
-    headline = `${std.shortLabelHi}: ${areaInfo.label} = ${fmt(decimals, 2)} डिसमिल/सेंट · ${fmt(gunthas, 2)} गुंठा`;
-    speechText = `${std.shortLabelHi} में ${areaInfo.label} में ${fmt(decimals, 2)} डिसमिल या सेंट, ${fmt(gunthas, 2)} गुंठा और ${fmt(sqFt, 0)} वर्ग फुट होते हैं।`;
-    bullets.push(
-      `सटीक क्षेत्रफल: ${fmt(sqFt, 2)} वर्ग फुट · ${fmt(sqGaj, 2)} वर्ग गज़ · ${fmt(acres, 4)} एकड़ · ${fmt(areaBreak.hectare, 4)} हेक्टेयर`,
-    );
-    bullets.push(
-      `क्षेत्रीय मानक: 1 एकड़ = 100 डिसमिल/सेंट (435.6 ft²) = 40 गुंठा (1,089 ft²) · स्थानीय विभाजन: ${localBreakdown}`,
-    );
-  } else if (targetStateId === 'rajasthan_up_mp') {
-    headline = `${std.shortLabelHi}: ${areaInfo.label} = ${fmt(sqGaj, 2)} वर्ग गज़ (${fmt(sqFt, 2)} वर्ग फुट)`;
-    speechText = `${std.shortLabelHi} में ${areaInfo.label}, ${fmt(sqGaj, 2)} वर्ग गज, ${fmt(sqFt, 0)} वर्ग फुट और ${fmt(biswas, 2)} बिस्वा का होता है।`;
-    bullets.push(
-      `बीघा / बिस्वा हिसाब: ${fmt(biswas, 2)} बिस्वा · ${fmt(biswansis, 1)} बिस्वांसी (${localBreakdown})`,
-    );
-    bullets.push(
-      `अन्य मानक: ${fmt(acres, 4)} एकड़ · ${fmt(areaBreak.hectare, 4)} हेक्टेयर · (1 पक्का बीघा = 27,225 ft² = 3,025 गज़ = 20 बिस्वा)`,
-    );
-  } else if (targetStateId === 'bihar_jharkhand_wb') {
-    headline = `${std.shortLabelHi}: ${areaInfo.label} = ${fmt(sqFt, 2)} वर्ग फुट (${fmt(kathas, 2)} कठ्ठा · ${fmt(dhurs, 1)} धुर)`;
-    speechText = `${std.shortLabelHi} में ${areaInfo.label}, ${fmt(sqFt, 2)} वर्ग फुट, ${fmt(sqGaj, 2)} वर्ग गज और ${fmt(dhurs, 1)} धुर का होता है।`;
-    bullets.push(
-      `कठ्ठा / धुर हिसाब: ${fmt(kathas, 2)} कठ्ठा · ${fmt(dhurs, 1)} धुर · ${fmt(decimals, 2)} डिसमिल (${localBreakdown})`,
-    );
-    bullets.push(
-      `अन्य मानक: ${fmt(sqGaj, 2)} वर्ग गज़ · ${fmt(acres, 4)} एकड़ · (1 कठ्ठा = 1,361.25 ft² = 20 धुर)`,
-    );
-  } else {
-    const patwari = formatPatwariString(areaBreak);
-    headline = `${std.shortLabelHi}: ${areaInfo.label} = ${fmt(sqGaj, 2)} वर्ग गज़ · ${fmt(sqFt, 2)} वर्ग फुट`;
-    speechText = `${std.shortLabelHi} मानक के अनुसार ${areaInfo.label} में ${fmt(sqGaj, 2)} वर्ग गज और ${fmt(sqFt, 2)} वर्ग फुट होते हैं।`;
-    bullets.push(
-      `पटवारी हिसाब: ${patwari} (${fmt(areaBreak.kanalsTotal, 3)} कनाल · ${fmt(areaBreak.marlasTotal, 2)} मरला)`,
-    );
-    bullets.push(
-      `मानक सूत्र: ${std.primarySummaryHi} · एकड़: ${fmt(acres, 4)}`,
-    );
+  let headline = `${std.shortLabelHi}: ${areaInfo.label} = ${fmt(sqFt, 2)} वर्ग फुट (${fmt(sqGaj, 2)} वर्ग गज़)`;
+  let speechText = `${std.shortLabelHi} में ${areaInfo.label} बराबर ${fmt(sqFt, 0)} वर्ग फुट, यानी ${fmt(sqGaj, 1)} वर्ग गज होता है।`;
+
+  if (targetStateId === 'gujarat') {
+    headline = `गुजरात: ${areaInfo.label} = ${fmt(sqFt, 0)} वर्ग फुट · ${fmt(sqFt / SQFT_PER_VAAR, 2)} वार · ${fmt(sqFt / SQFT_PER_GUNTHA, 2)} गुंठा`;
+    speechText = `गुजरात में ${areaInfo.label}, ${fmt(sqFt, 0)} वर्ग फुट, यानी ${fmt(sqFt / SQFT_PER_VAAR, 0)} वार और ${fmt(sqFt / SQFT_PER_GUNTHA, 2)} गुंठा का होता है।`;
+  } else if (targetStateId === 'south_tn_kl') {
+    headline = `${std.shortLabelHi}: ${areaInfo.label} = ${fmt(sqFt, 0)} वर्ग फुट · ${fmt(sqFt / SQFT_PER_DECIMAL, 2)} सेंट · ${fmt(sqFt / SQFT_PER_GROUND, 2)} ग्राउंड`;
+    speechText = `${std.shortLabelHi} में ${areaInfo.label}, ${fmt(sqFt, 0)} वर्ग फुट, यानी ${fmt(sqFt / SQFT_PER_DECIMAL, 2)} सेंट और ${fmt(sqGaj, 1)} वर्ग गज होता है।`;
+  } else if (targetStateId === 'south_ap_ts_ka') {
+    headline = `${std.shortLabelHi}: ${areaInfo.label} = ${fmt(sqFt, 0)} वर्ग फुट · ${fmt(sqFt / SQFT_PER_GUNTHA, 2)} गुंठा · ${fmt(sqFt / SQFT_PER_ANKANAM, 2)} अंकनम्`;
+    speechText = `${std.shortLabelHi} में ${areaInfo.label}, ${fmt(sqFt, 0)} वर्ग फुट, ${fmt(sqFt / SQFT_PER_DECIMAL, 2)} सेंट और ${fmt(sqFt / SQFT_PER_ANKANAM, 1)} अंकनम का होता है।`;
+  } else if (targetStateId === 'odisha') {
+    headline = `ओडिशा: ${areaInfo.label} = ${fmt(sqFt / SQFT_PER_DECIMAL, 2)} डिसमिल · ${fmt(sqFt / SQFT_PER_GUNTHA, 2)} गुंठा (${fmt(sqFt, 0)} ft²)`;
+    speechText = `ओडिशा में ${areaInfo.label} में ${fmt(sqFt / SQFT_PER_DECIMAL, 2)} डिसमिल, ${fmt(sqFt / SQFT_PER_GUNTHA, 2)} गुंठा और ${fmt(sqFt, 0)} वर्ग फुट होते हैं।`;
+  } else if (targetStateId === 'assam_northeast') {
+    headline = `${std.shortLabelHi}: ${areaInfo.label} = ${fmt(sqFt, 0)} वर्ग फुट · ${fmt(sqFt / SQFT_PER_LESSA, 1)} लेस्सा · ${fmt(sqFt / 14400, 3)} असम बीघा`;
+    speechText = `असम और पूर्वोत्तर राज्यों में ${areaInfo.label}, ${fmt(sqFt, 0)} वर्ग फुट और ${fmt(sqFt / SQFT_PER_LESSA, 0)} लेस्सा का होता है।`;
+  } else if (targetStateId === 'mp_cg') {
+    headline = `मध्य प्रदेश / छत्तीसगढ़: ${areaInfo.label} = ${fmt(sqFt, 0)} वर्ग फुट · ${fmt(sqFt / 600, 2)} कठ्ठा · ${fmt(sqFt / SQFT_PER_DECIMAL, 2)} डिसमिल`;
+    speechText = `मध्य प्रदेश और छत्तीसगढ़ में ${areaInfo.label}, ${fmt(sqFt, 0)} वर्ग फुट, ${fmt(sqFt / 600, 1)} कठ्ठा और ${fmt(sqFt / SQFT_PER_DECIMAL, 2)} डिसमिल का होता है।`;
+  } else if (targetStateId === 'west_bengal') {
+    headline = `पश्चिम बंगाल: ${areaInfo.label} = ${fmt(sqFt, 0)} वर्ग फुट · ${fmt(sqFt / 720, 2)} WB कठ्ठा · ${fmt(sqFt / SQFT_PER_CHATAK, 1)} छटाक`;
+    speechText = `पश्चिम बंगाल में ${areaInfo.label}, ${fmt(sqFt, 0)} वर्ग फुट, ${fmt(sqFt / 720, 2)} कठ्ठा और ${fmt(sqFt / SQFT_PER_CHATAK, 0)} छटाक का होता है।`;
+  } else if (targetStateId === 'bihar_jharkhand') {
+    headline = `बिहार / झारखंड: ${areaInfo.label} = ${fmt(sqFt, 2)} वर्ग फुट · ${fmt(sqFt / 1361.25, 2)} कठ्ठा · ${fmt(sqFt / SQFT_PER_DHUR, 1)} धुर`;
+    speechText = `बिहार और झारखंड में ${areaInfo.label}, ${fmt(sqFt, 0)} वर्ग फुट, ${fmt(sqFt / 1361.25, 2)} कठ्ठा और ${fmt(sqFt / SQFT_PER_DHUR, 1)} धुर का होता है।`;
+  } else if (targetStateId === 'rajasthan_up_uk') {
+    headline = `राजस्थान / यूपी / उत्तराखंड: ${areaInfo.label} = ${fmt(sqGaj, 2)} वर्ग गज़ (${fmt(sqFt, 0)} ft²) · ${fmt(sqFt / SQFT_PER_BISWA, 2)} बिस्वा`;
+    speechText = `राजस्थान, यूपी और उत्तराखंड में ${areaInfo.label}, ${fmt(sqGaj, 0)} वर्ग गज, ${fmt(sqFt, 0)} वर्ग फुट और ${fmt(sqFt / SQFT_PER_BISWA, 2)} बिस्वा का होता है।`;
+  } else if (targetStateId === 'maharashtra_goa') {
+    headline = `महाराष्ट्र / गोवा: ${areaInfo.label} = ${fmt(sqFt, 0)} वर्ग फुट · ${fmt(sqFt / SQFT_PER_GUNTHA, 2)} गुंठा · ${fmt(sqGaj, 2)} वार`;
+    speechText = `महाराष्ट्र और गोवा में ${areaInfo.label}, ${fmt(sqFt, 0)} वर्ग फुट और ${fmt(sqFt / SQFT_PER_GUNTHA, 2)} गुंठा का होता है।`;
   }
 
-  bullets.push(`राज्य मानक स्वचालित रूप से "${std.shortLabelHi}" पर सेट हो गया है (0ms ऑफ़लाइन उत्तर)।`);
+  const bullets = [
+    `${std.shortLabelHi} इकाइयाँ: ${stateUnitLines}`,
+    `सटीक मानक: ${fmt(sqFt, 2)} वर्ग फुट · ${fmt(sqGaj, 2)} वर्ग गज़ · ${fmt(acres, 4)} एकड़ · ${fmt(areaBreak.hectare, 4)} हेक्टेयर (${localBreakdown})`,
+    `3D नक्शा (${dims3D.lengthFt} × ${dims3D.widthFt} ft) व राज्य मानक स्वचालित रूप से "${std.shortLabelHi}" पर सेट हो गए हैं।`,
+  ];
+
+  // Automatically sync 3D Khet or 3D Plot view to visualize the queried state unit
+  const isFieldSized = sqFt >= 9000;
 
   return {
     stateId: targetStateId,
+    folder: isFieldSized ? 'folderKhet' : 'folderPlot',
+    ...(isFieldSized
+      ? {
+          khetPatch: {
+            action: 'measure' as const,
+            lengthFt: dims3D.lengthFt,
+            widthFt: dims3D.widthFt,
+          },
+        }
+      : {
+          plotPatch: {
+            shape: 'rect' as const,
+            unit: 'ft' as const,
+            length: dims3D.lengthFt,
+            width: dims3D.widthFt,
+          },
+        }),
     converterAreaSqFt: sqFt,
-    customMessage: `ऑफ़लाइन राज्य मानक (${std.shortLabelHi}) से 0ms उत्तर तैयार`,
+    customMessage: `0ms राज्य मानक (${std.shortLabelHi}) + 3D नक्शा स्थानीय इकाइयों में अपडेट`,
     instantHeadline: headline,
     instantBullets: bullets,
     speechText,
@@ -508,7 +655,7 @@ function parseSmartQueryInner(
   if (asksMissingDim && knownDimMatch && !hasMultiply) {
     // Strip the known dimension substring before extracting target area so e.g. "30 gaj lambai" isn't read as area
     const withoutKnown = q.replace(knownDimMatch[0], ' ');
-    const targetArea = extractTargetArea(withoutKnown, marlaStd);
+    const targetArea = extractTargetArea(withoutKnown, marlaStd, stateId);
 
     if (targetArea && targetArea.sqFt > 0) {
       const givenVal = Number(knownDimMatch[1]);
@@ -586,7 +733,7 @@ function parseSmartQueryInner(
       lengthFt = Number(dimMatch[1]);
       widthFt = Number(dimMatch[2]);
     } else {
-      const areaM = extractTargetArea(q, marlaStd);
+      const areaM = extractTargetArea(q, marlaStd, stateId);
       if (areaM && areaM.sqFt > 0) {
         widthFt = 198;
         lengthFt = Math.round((areaM.sqFt / widthFt) * 10) / 10;
@@ -755,7 +902,7 @@ function parseSmartQueryInner(
   const asksLengthUnit = /(फुट|फीट|foot|feet|ft|इंच|inch|सेमी|cm|मीटर|meter|करम|karam|गज़|गज|gaj)/.test(
     q.replace(lenConvMatch?.[0] ?? '', ''),
   );
-  const mentionsAreaWord = /(वर्ग|sq|square|मरला|मरले|marla|कनाल|kanal|किल्ला|किल्ले|killa|एकड़|acre|बीघा|bigha|बिस्वा|biswa|कठ्ठा|कट्ठा|katha|धुर|dhur|डिसमिल|decimal|सेंट|cent|गुंठा|guntha|हेक्टेयर|hectare|सरसाही|sarsahi)/.test(
+  const mentionsAreaWord = /(वर्ग|sq|square|मरला|मरले|marla|कनाल|kanal|किल्ला|किल्ले|killa|एकड़|acre|वीघा|vigha|बीघा|bigha|बिस्वा|biswa|कठ्ठा|कट्ठा|katha|धुर|dhur|छटाक|chatak|लेस्सा|lessa|डिसमिल|dismil|decimal|सेंट|cent|गुंठा|guntha|वार|vaar|ग्राउंड|ground|अंकनम्|अंकनम|ankanam|कुंचम|kuncham|हेक्टेयर|hectare|सरसाही|sarsahi)/.test(
     q,
   );
 
@@ -777,14 +924,13 @@ function parseSmartQueryInner(
   }
 
   // 8.5. ALL-INDIA STATE STANDARDS INSTANT Q&A (0ms Offline Knowledge Base!)
-  // Handles Rajasthan/UP/MP Bigha/Biswa, Bihar/Jharkhand/WB Katha/Dhur, Odisha/MH/South Acre/Decimal/Cent/Guntha, Haryana/Punjab & HSVP
   const stateQA = parseStateStandardQA(q, marlaStd, stateId);
   if (stateQA) {
     return stateQA;
   }
 
   // 9. PURE AREA UNIT CONVERSION (e.g. "1 kanal me kitne gaj", "4 kanal 10 marle kitne gaj", "1 marla me kitne foot", "1 hectare kitne kille")
-  const pureArea = extractTargetArea(q, marlaStd);
+  const pureArea = extractTargetArea(q, marlaStd, stateId);
   if (pureArea && pureArea.sqFt > 0) {
     const area = computeAreaBreakdown(pureArea.sqFt, marlaStd);
     const patwari = formatPatwariString(area);
