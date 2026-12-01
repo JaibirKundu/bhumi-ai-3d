@@ -13,10 +13,10 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -40,9 +40,16 @@ jobs:
 
       - name: Install & Configure Capacitor Android
         run: |
-          npm install @capacitor/core @capacitor/cli @capacitor/android --legacy-peer-deps
-          npx cap init "Bhumi-AI 3D" "com.jaibirkundu.bhumiai" --web-dir=dist || true
-          npx cap add android || true
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 --legacy-peer-deps
+          rm -f capacitor.config.ts capacitor.config.js
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.jaibirkundu.bhumiai",
+            "appName": "Bhumi-AI 3D",
+            "webDir": "dist"
+          }
+          EOF
+          npx cap add android
           npx cap sync android
 
       - name: Compile Android APK
